@@ -78,6 +78,8 @@ export default function WarehouseView({
     if (json.success) {
       onToast(`Moved ${label} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 

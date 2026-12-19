@@ -179,6 +179,8 @@ export default function ProductionLotsView({
     if (json.success) {
       onToast(`Moved Lot #${lot.lot_no} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 

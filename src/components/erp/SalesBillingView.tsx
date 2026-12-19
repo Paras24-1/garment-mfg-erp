@@ -278,6 +278,8 @@ export default function SalesBillingView({
     if (json.success) {
       onToast(`Moved ${label} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 

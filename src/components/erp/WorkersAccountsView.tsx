@@ -90,6 +90,8 @@ export default function WorkersAccountsView({
     if (json.success) {
       onToast(`Moved ${label} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 

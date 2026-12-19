@@ -254,6 +254,8 @@ export default function PurchasesView({
     if (json.success) {
       onToast(`Moved ${label} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 
@@ -303,7 +305,7 @@ export default function PurchasesView({
           </button>
           <button
             onClick={() => {
-              if (vendors.length === 0) { onToast('Add a Vendor first'); setShowVendorModal(true); return; }
+              if (vendors.length === 0) { onToast('Please add a Vendor first before adding Fabric.'); setShowVendorModal(true); return; }
               setFVendorId(vendors[0].id);
               setShowFabricModal(true);
             }}
@@ -313,7 +315,7 @@ export default function PurchasesView({
           </button>
           <button
             onClick={() => {
-              if (vendors.length === 0) { onToast('Add a Vendor first'); setShowVendorModal(true); return; }
+              if (vendors.length === 0) { onToast('Please add a Vendor first before adding Raw Material.'); setShowVendorModal(true); return; }
               setMVendorId(vendors[0].id);
               setShowMatModal(true);
             }}

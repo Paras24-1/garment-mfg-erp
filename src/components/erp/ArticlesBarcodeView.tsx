@@ -67,6 +67,8 @@ export default function ArticlesBarcodeView({
     if (json.success) {
       onToast(`Moved ${a.code} to Trash`);
       await onRefresh();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 

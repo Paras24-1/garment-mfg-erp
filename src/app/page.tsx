@@ -40,6 +40,7 @@ import {
   Warehouse,
   BookOpen,
   BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -66,7 +67,7 @@ function ErpShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<'executive' | 'obsidian' | 'emerald'>('executive');
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ msg: string; kind: 'error' | 'success' } | null>(null);
   const [payCust, setPayCust] = useState<Customer | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
 
@@ -88,9 +89,16 @@ function ErpShell() {
     salesReturns: [],
   });
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 4500);
+  const showToast = (msg: string, explicitKind?: 'error' | 'success') => {
+    const lower = msg.toLowerCase();
+    const isErr =
+      explicitKind === 'error' ||
+      (!explicitKind &&
+        /(fail|error|could not|invalid|required|first|permission|must be|not found|already|0 ready stock|no article|select |cannot|nothing to undo|denied)/.test(
+          lower
+        ));
+    setToast({ msg, kind: isErr ? 'error' : 'success' });
+    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), isErr ? 5500 : 4500);
   };
 
   const handleUndoDelete = async () => {
@@ -101,10 +109,10 @@ function ErpShell() {
     });
     const json = await res.json();
     if (json.success) {
-      setToast(`Restored ${json.label}`);
+      showToast(`Restored ${json.label}`, 'success');
       await fetchData();
     } else {
-      setToast(json.error || 'Nothing to undo');
+      showToast(json.error || 'Nothing to undo', 'error');
     }
   };
 
@@ -490,10 +498,20 @@ function ErpShell() {
         onNavigate={(tab) => setActiveTab(tab)}
       />
 
-      {toast && (
+      {toast && toast.kind === 'error' && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[400] max-w-md w-[92%] px-4 py-3 rounded-2xl bg-rose-600 border border-rose-400 text-white text-xs font-bold shadow-2xl flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-200" />
+          <span className="flex-1">{toast.msg}</span>
+          <button onClick={() => setToast(null)} className="p-0.5 rounded hover:bg-white/20">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {toast && toast.kind === 'success' && (
         <div className="fixed bottom-20 md:bottom-5 right-4 md:right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 border border-indigo-500/40 text-white text-xs font-bold shadow-2xl flex items-center gap-3">
-          <span>{toast}</span>
-          {canDelete && toast.toLowerCase().includes('trash') && (
+          <span>{toast.msg}</span>
+          {canDelete && toast.msg.toLowerCase().includes('trash') && (
             <button
               onClick={handleUndoDelete}
               className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px]"
