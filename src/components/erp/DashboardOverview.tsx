@@ -12,6 +12,9 @@ import {
   CheckCircle2,
   ArrowRight,
   MessageSquare,
+  Flame,
+  Award,
+  PackageX,
 } from 'lucide-react';
 import {
   Customer,
@@ -57,8 +60,61 @@ export default function DashboardOverview({
   const totalVendorPayable = vendors.reduce((s, v) => s + Math.max(0, Number(v.balance_due) || 0), 0);
   const totalWorkerPayable = workers.reduce((s, w) => s + Math.max(0, Number(w.balance_due) || 0), 0);
 
-  const lowFabrics = fabrics.filter((f) => f.status === 'in_stock' && f.remaining_qty > 0 && f.remaining_qty < 50);
-  const lowMaterials = materials.filter((m) => m.remaining_qty > 0 && m.remaining_qty < 100);
+  const lowFabrics = fabrics.filter((f) => f.status === 'in_stock' && f.remaining_qty < 50);
+  const lowMaterials = materials.filter((m) => m.remaining_qty < 100);
+
+  // Article-level sales & demand intelligence
+  const salesByArticle = new Map<string, { qty: number; revenue: number; orders: number }>();
+  for (const inv of sales) {
+    for (const item of inv.items || []) {
+      const key = item.article_id || item.article_code;
+      const prev = salesByArticle.get(key) || { qty: 0, revenue: 0, orders: 0 };
+      salesByArticle.set(key, {
+        qty: prev.qty + (Number(item.qty) || 0),
+        revenue: prev.revenue + (Number(item.amount) || (Number(item.qty) || 0) * (Number(item.rate) || 0)),
+        orders: prev.orders + 1,
+      });
+    }
+  }
+
+  const wipByArticle = new Map<string, number>();
+  for (const lot of activeLots) {
+    wipByArticle.set(lot.article_id, (wipByArticle.get(lot.article_id) || 0) + (Number(lot.issued_qty) || 0));
+  }
+
+  const articleMetrics = articles.map((a) => {
+    const s = salesByArticle.get(a.id) || salesByArticle.get(a.code) || { qty: Number(a.sold_qty) || 0, revenue: 0, orders: 0 };
+    const ready = Number(a.ready_stock) || 0;
+    const wip = wipByArticle.get(a.id) || 0;
+    const soldQty = Math.max(s.qty, Number(a.sold_qty) || 0);
+    const revenue = s.revenue || soldQty * (Number(a.wholesale_rate) || 0);
+    const shortageGap = soldQty - ready;
+    return {
+      ...a,
+      soldQty,
+      revenue,
+      orders: s.orders,
+      ready,
+      wip,
+      shortageGap,
+    };
+  });
+
+  const highSellingItems = [...articleMetrics]
+    .filter((a) => a.soldQty > 0)
+    .sort((a, b) => b.soldQty - a.soldQty)
+    .slice(0, 5);
+  const topSellerQty = highSellingItems[0]?.soldQty || 1;
+
+  const highDemandItems = [...articleMetrics]
+    .filter((a) => a.soldQty > 0 && (a.ready < 25 || a.soldQty >= a.ready))
+    .sort((a, b) => b.shortageGap - a.shortageGap || b.soldQty - a.soldQty)
+    .slice(0, 5);
+
+  const lowStockArticles = [...articleMetrics]
+    .filter((a) => a.ready < 25)
+    .sort((a, b) => a.ready - b.ready)
+    .slice(0, 5);
 
   const kpis = [
     {
@@ -247,54 +303,165 @@ export default function DashboardOverview({
         </div>
       </div>
 
-      {/* Low Stock Alerts & Recent Invoices */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Merchandising & Inventory Intelligence */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* High Selling Items */}
         <div className="erp-card p-5 space-y-3">
-          <div className="text-sm font-black">Low Stock Alerts (Fabric &amp; Trims)</div>
-          {lowFabrics.length === 0 && lowMaterials.length === 0 ? (
-            <div className="text-xs text-slate-400 py-4 text-center">All fabric &amp; raw material stocks look healthy.</div>
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-black flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+                <Award className="w-4 h-4" />
+              </div>
+              High Selling Items
+            </div>
+            <button onClick={() => onNavigate('invoices')} className="text-[11px] font-bold text-indigo-600 hover:underline">
+              Invoices →
+            </button>
+          </div>
+          {highSellingItems.length === 0 ? (
+            <div className="text-xs text-slate-400 py-6 text-center">No sales recorded yet. Create a Barcode POS invoice to track top sellers.</div>
           ) : (
-            <div className="space-y-2 text-xs">
-              {lowFabrics.map((f) => (
-                <div key={f.id} className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <span className="font-bold text-amber-900">Fabric: {f.fabric_name}</span>
-                  <span className="font-black text-rose-600">{f.remaining_qty} {f.unit} left</span>
-                </div>
-              ))}
-              {lowMaterials.map((m) => (
-                <div key={m.id} className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <span className="font-bold text-amber-900">{m.category}: {m.item_name}</span>
-                  <span className="font-black text-rose-600">{m.remaining_qty} {m.unit} left</span>
+            <div className="space-y-2.5">
+              {highSellingItems.map((item, idx) => (
+                <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px] mr-1.5">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-bold text-slate-900">{item.code}</span>
+                      <span className="text-slate-500 ml-1 truncate">· {item.name}</span>
+                    </div>
+                    <span className="font-black text-emerald-700 shrink-0">{item.soldQty} pcs</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500"
+                      style={{ width: `${Math.max(12, Math.round((item.soldQty / topSellerQty) * 100))}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
+                    <span>Rev: ₹{item.revenue.toLocaleString('en-IN')}</span>
+                    <span>Ready Stock: {item.ready} pcs</span>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
 
+        {/* High Demand / Reorder Watch */}
         <div className="erp-card p-5 space-y-3">
-          <div className="text-sm font-black">Recent Sales Invoices ({sales.length})</div>
-          {sales.length === 0 ? (
-            <div className="text-xs text-slate-400 py-4 text-center">No direct sales invoices yet.</div>
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-black flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center">
+                <Flame className="w-4 h-4" />
+              </div>
+              High Demand &amp; Reorder
+            </div>
+            <button onClick={() => onNavigate('lots')} className="text-[11px] font-bold text-indigo-600 hover:underline">
+              Issue Lot →
+            </button>
+          </div>
+          {highDemandItems.length === 0 ? (
+            <div className="text-xs text-slate-400 py-6 text-center">No high-demand stockout risks right now.</div>
+          ) : (
+            <div className="space-y-2.5">
+              {highDemandItems.map((item) => {
+                const urgent = item.ready === 0 || item.soldQty > item.ready;
+                return (
+                  <div key={item.id} className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200/80 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">
+                        {item.code} · {item.name}
+                      </div>
+                      <div className="text-[10px] text-slate-600 font-semibold mt-0.5">
+                        Sold: {item.soldQty} pcs · Ready: {item.ready} pcs · WIP: {item.wip} pcs
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      urgent ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {item.ready === 0 ? 'STOCKOUT' : urgent ? 'HIGH DEMAND' : 'REORDER'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Low Stock Items (Articles, Fabrics & Trims) */}
+        <div className="erp-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-black flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center">
+                <PackageX className="w-4 h-4" />
+              </div>
+              Low Stock Items
+            </div>
+            <button onClick={() => onNavigate('purchases')} className="text-[11px] font-bold text-indigo-600 hover:underline">
+              Restock →
+            </button>
+          </div>
+          {lowStockArticles.length === 0 && lowFabrics.length === 0 && lowMaterials.length === 0 ? (
+            <div className="text-xs text-slate-400 py-6 text-center">All articles, fabrics &amp; trims are well stocked.</div>
           ) : (
             <div className="space-y-2 text-xs">
-              {sales.slice(0, 5).map((inv) => (
-                <div key={inv.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div>
-                    <span className="font-mono font-bold text-indigo-700">{inv.invoice_no}</span>
-                    <span className="ml-2 font-bold text-slate-800">{inv.customer_name}</span>
-                    <span className="ml-2 text-slate-500">({inv.total_qty} pcs)</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-black text-slate-900">₹{inv.net_amount.toLocaleString('en-IN')}</span>
-                    <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      inv.status === 'Paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                    }`}>{inv.status}</span>
-                  </div>
+              {lowStockArticles.map((a) => (
+                <div key={a.id} className="flex items-center justify-between p-2.5 rounded-xl bg-rose-50 border border-rose-200">
+                  <span className="font-bold text-rose-950 truncate pr-2">Article: {a.code} ({a.name})</span>
+                  <span className="font-black text-rose-600 shrink-0">
+                    {a.ready === 0 ? '0 pcs (OUT)' : `${a.ready} pcs left`}
+                  </span>
+                </div>
+              ))}
+              {lowFabrics.map((f) => (
+                <div key={f.id} className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                  <span className="font-bold text-amber-900 truncate pr-2">Fabric: {f.fabric_name}</span>
+                  <span className="font-black text-rose-600 shrink-0">{f.remaining_qty} {f.unit} left</span>
+                </div>
+              ))}
+              {lowMaterials.map((m) => (
+                <div key={m.id} className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                  <span className="font-bold text-amber-900 truncate pr-2">{m.category}: {m.item_name}</span>
+                  <span className="font-black text-rose-600 shrink-0">{m.remaining_qty} {m.unit} left</span>
                 </div>
               ))}
             </div>
           )}
         </div>
+      </div>
+
+      {/* Recent Sales Invoices */}
+      <div className="erp-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-black">Recent Sales Invoices ({sales.length})</div>
+          <button onClick={() => onNavigate('invoices')} className="text-xs font-bold text-indigo-600 hover:underline">
+            All Invoices →
+          </button>
+        </div>
+        {sales.length === 0 ? (
+          <div className="text-xs text-slate-400 py-4 text-center">No direct sales invoices yet.</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            {sales.slice(0, 6).map((inv) => (
+              <div key={inv.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <span className="font-mono font-bold text-indigo-700">{inv.invoice_no}</span>
+                  <span className="ml-2 font-bold text-slate-800">{inv.customer_name}</span>
+                  <span className="ml-2 text-slate-500">({inv.total_qty} pcs)</span>
+                </div>
+                <div className="text-right">
+                  <span className="font-black text-slate-900">₹{inv.net_amount.toLocaleString('en-IN')}</span>
+                  <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    inv.status === 'Paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                  }`}>{inv.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
