@@ -1,41 +1,44 @@
 @import "tailwindcss";
 
-:root {
-  --navy-deep: #070e1e;
-  --navy-dark: #0f1c3f;
-  --navy-card: #15254f;
-  --gold-primary: #d4af37;
-  --gold-accent: #f59e0b;
-  --gold-light: #fef3c7;
+@layer base {
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
 }
 
-body {
-  color: #1e293b;
-  background-color: #f8fafc;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  -webkit-font-smoothing: antialiased;
+.erp-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
-/* Custom utility styles */
-.gold-gradient-text {
-  background: linear-gradient(135deg, #f59e0b 0%, #d4af37 50%, #fef08a 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+.erp-card-hover:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 14px 32px -12px rgba(79, 70, 229, 0.16);
+  border-color: #c7d2fe;
 }
 
-.navy-gradient {
-  background: linear-gradient(145deg, #070e1e 0%, #0f1c3f 60%, #15254f 100%);
+.dark-theme .erp-card {
+  background: #0f172a;
+  border-color: #1e293b;
+  color: #f8fafc;
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
 }
 
-.gold-gradient-bg {
-  background: linear-gradient(135deg, #d4af37 0%, #f59e0b 100%);
+.dark-theme .erp-card-hover:hover {
+  border-color: #4f46e5;
 }
 
-.card-hover-effect {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
-
-.card-hover-effect:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 16px 32px -8px rgba(15, 28, 63, 0.12);
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
 }

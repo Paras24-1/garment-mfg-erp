@@ -23,23 +23,30 @@ import {
   RefreshCw,
   Menu,
   X,
+  Sun,
+  Moon,
+  Sparkles,
+  Plus,
+  ScanLine,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
 const NAV = [
-  { id: 'overview', label: 'Dashboard', icon: Gauge },
-  { id: 'purchases', label: 'Fabric & Raw Materials', icon: Layers },
-  { id: 'lots', label: 'Production Lots (8 Stages)', icon: Scissors },
-  { id: 'articles', label: 'Articles & Barcodes', icon: QrCode },
-  { id: 'workers', label: 'Worker Accounts', icon: Users },
-  { id: 'sales', label: 'Barcode Sales & Parties', icon: ShoppingCart },
-  { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, ownerOnly: true },
+  { id: 'overview', label: 'Command Center', icon: Gauge, group: 'Operations' },
+  { id: 'purchases', label: 'Fabric & Raw Materials', icon: Layers, group: 'Operations' },
+  { id: 'lots', label: 'Production Lots (8 Stages)', icon: Scissors, group: 'Production' },
+  { id: 'articles', label: 'Articles & Barcodes', icon: QrCode, group: 'Production' },
+  { id: 'workers', label: 'Stage Worker Accounts', icon: Users, group: 'Production' },
+  { id: 'sales', label: 'Barcode POS & Parties', icon: ShoppingCart, group: 'Sales & Control' },
+  { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Sales & Control', ownerOnly: true },
 ];
 
 function ErpShell() {
   const { user, role, canDelete, canPay, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [theme, setTheme] = useState<'executive' | 'obsidian' | 'emerald'>('executive');
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [payCust, setPayCust] = useState<Customer | null>(null);
@@ -86,24 +93,41 @@ function ErpShell() {
     return true;
   });
 
+  const activeLotsCount = (data.lots || []).filter((l: any) => l.status !== 'completed').length;
+  const overduePartiesCount = (data.customers || []).filter((c: any) => (c.balance_due || 0) > 0).length;
+
+  const isDark = theme === 'obsidian';
+  const accentGrad =
+    theme === 'emerald'
+      ? 'linear-gradient(135deg,#059669,#10b981)'
+      : 'linear-gradient(135deg,#6366f1,#8b5cf6)';
+
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className={`min-h-screen flex ${isDark ? 'dark-theme bg-slate-950 text-slate-100' : 'bg-[#f4f6fb] text-slate-900'}`}>
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-white flex flex-col transition-transform md:translate-x-0 print:hidden ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col transition-all duration-200 md:translate-x-0 print:hidden ${
+          sidebarCollapsed ? 'md:w-20' : 'md:w-64'
+        } w-64 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        style={{ background: '#070b17', borderRight: '1px solid #161f35' }}
       >
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
+        <div className="px-4 py-4 border-b border-slate-800/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-lg" style={{ background: accentGrad }}>
               <Factory className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <div className="text-sm font-black leading-none">Factory ERP</div>
-              <div className="text-[10px] text-indigo-300 mt-0.5">Manufacturing &amp; Accounts</div>
-            </div>
+            {!sidebarCollapsed && (
+              <div>
+                <div className="text-sm font-black text-white leading-none tracking-tight">Vasan ERP</div>
+                <div className="text-[10px] text-emerald-400 font-semibold mt-1 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live Cloud Sync
+                </div>
+              </div>
+            )}
           </div>
+          <button onClick={() => setSidebarCollapsed((c) => !c)} className="hidden md:block p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white">
+            <Menu className="w-4 h-4" />
+          </button>
           <button onClick={() => setMobileOpen(false)} className="md:hidden text-slate-400">
             <X className="w-5 h-5" />
           </button>
@@ -113,6 +137,12 @@ function ErpShell() {
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const badge =
+              item.id === 'lots' && activeLotsCount > 0
+                ? activeLotsCount
+                : item.id === 'sales' && overduePartiesCount > 0
+                  ? overduePartiesCount
+                  : null;
             return (
               <button
                 key={item.id}
@@ -120,58 +150,121 @@ function ErpShell() {
                   setActiveTab(item.id);
                   setMobileOpen(false);
                 }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
-                  active ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:bg-slate-900 hover:text-white'
+                title={item.label}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? 'text-white shadow-lg'
+                    : 'text-slate-400 hover:bg-slate-900/90 hover:text-slate-100'
                 }`}
+                style={active ? { background: accentGrad } : undefined}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+                {!sidebarCollapsed && badge !== null && (
+                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                    active ? 'bg-white/20 text-white' : item.id === 'sales' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'
+                  }`}>
+                    {badge}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 space-y-2">
-          <div className="px-3 py-2 rounded-xl bg-slate-900 text-xs">
-            <div className="font-bold text-white">{user?.name}</div>
-            <div className="text-[10px] text-emerald-400 uppercase font-bold">{role}</div>
-          </div>
+        <div className="p-3 border-t border-slate-800/80 space-y-2">
+          {!sidebarCollapsed && (
+            <div className="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800 text-xs flex items-center justify-between">
+              <div>
+                <div className="font-bold text-white">{user?.name}</div>
+                <div className="text-[10px] text-indigo-300 uppercase font-bold">{role}</div>
+              </div>
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+          )}
           <button
             onClick={logout}
-            className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5"
+            className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
+            <LogOut className="w-3.5 h-3.5" /> {!sidebarCollapsed && 'Sign Out'}
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 md:ml-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white border-b px-4 sm:px-6 py-3 flex items-center justify-between print:hidden">
+      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-200 pb-16 md:pb-0 ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
+        <header
+          className={`sticky top-0 z-30 border-b px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 backdrop-blur-md print:hidden ${
+            isDark ? 'bg-slate-950/90 border-slate-800' : 'bg-white/90 border-slate-200'
+          }`}
+        >
           <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="md:hidden p-1.5 rounded-lg border">
+            <button onClick={() => setMobileOpen(true)} className="md:hidden p-1.5 rounded-lg border border-slate-300">
               <Menu className="w-4 h-4" />
             </button>
             <div>
-              <h1 className="text-sm sm:text-base font-black text-slate-900">
-                {NAV.find((n) => n.id === activeTab)?.label || 'Dashboard'}
+              <h1 className="text-sm sm:text-base font-black tracking-tight">
+                {NAV.find((n) => n.id === activeTab)?.label || 'Command Center'}
               </h1>
-              <p className="text-[11px] text-slate-500">
-                Live inventory, 8-stage WIP tracking, barcode billing &amp; accounts
+              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                8-Stage Production · Selectable Masters · Barcode Billing · Customer &amp; Karigar Ledgers
               </p>
             </div>
           </div>
-          <button
-            onClick={fetchData}
-            className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
+
+          {/* Handy Quick-Jump Command Buttons & Theme Switcher */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setActiveTab('lots')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition"
+              style={{ background: accentGrad }}
+            >
+              <Plus className="w-3.5 h-3.5" /> Issue Lot
+            </button>
+            <button
+              onClick={() => setActiveTab('sales')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm active:scale-95 transition"
+            >
+              <ScanLine className="w-3.5 h-3.5" /> Barcode POS
+            </button>
+
+            <div className={`flex items-center p-0.5 rounded-xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              {([
+                ['executive', 'Light', Sun],
+                ['emerald', 'Emerald', Sparkles],
+                ['obsidian', 'Dark', Moon],
+              ] as const).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  onClick={() => setTheme(id)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition ${
+                    theme === id
+                      ? isDark
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3 h-3" />
+                  <span className="hidden lg:inline">{label}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              onClick={fetchData}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 transition ${
+                isDark ? 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </header>
 
-        <main className="p-4 sm:p-6 flex-1">
+        <main className="p-4 sm:p-6 flex-1 max-w-[1600px] w-full mx-auto">
           {loading ? (
-            <div className="py-20 text-center text-xs font-semibold text-slate-400">Loading Factory ERP…</div>
+            <div className="py-24 text-center text-xs font-semibold text-slate-400">Loading Factory Operations ERP…</div>
           ) : (
             <>
               {activeTab === 'overview' && (
@@ -258,8 +351,28 @@ function ErpShell() {
         </main>
       </div>
 
+      {/* Mobile Bottom Quick Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950 border-t border-slate-800 flex items-center justify-around py-1.5 px-1 print:hidden">
+        {visibleNav.slice(0, 5).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center px-2 py-1 rounded-lg text-[10px] font-bold ${
+                active ? 'text-indigo-400' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-4 h-4 mb-0.5" />
+              <span className="truncate max-w-[58px]">{item.label.split(' ')[0]}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {toast && (
-        <div className="fixed bottom-5 right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 text-white text-xs font-bold shadow-xl">
+        <div className="fixed bottom-16 md:bottom-5 right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 border border-indigo-500/40 text-white text-xs font-bold shadow-2xl">
           {toast}
         </div>
       )}

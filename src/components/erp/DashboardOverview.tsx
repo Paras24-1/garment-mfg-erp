@@ -60,70 +60,89 @@ export default function DashboardOverview({
   const lowFabrics = fabrics.filter((f) => f.status === 'in_stock' && f.remaining_qty > 0 && f.remaining_qty < 50);
   const lowMaterials = materials.filter((m) => m.remaining_qty > 0 && m.remaining_qty < 100);
 
+  const kpis = [
+    {
+      tab: 'lots',
+      label: 'Active WIP Lots',
+      value: String(activeLots.length),
+      sub: `${wipPcs.toLocaleString('en-IN')} pcs in production`,
+      icon: Scissors,
+      grad: 'linear-gradient(135deg,#6366f1,#8b5cf6)',
+      valCls: 'text-indigo-600',
+    },
+    {
+      tab: 'articles',
+      label: 'Final Ready Stock',
+      value: `${readyStock.toLocaleString('en-IN')} pcs`,
+      sub: `Across ${articles.length} barcode articles`,
+      icon: Package,
+      grad: 'linear-gradient(135deg,#10b981,#059669)',
+      valCls: 'text-emerald-600',
+    },
+    {
+      tab: 'sales',
+      label: 'Customer Receivables',
+      value: `₹${totalReceivable.toLocaleString('en-IN')}`,
+      sub: `${overdueCustomers.length} party payment(s) pending`,
+      icon: IndianRupee,
+      grad: 'linear-gradient(135deg,#f43f5e,#e11d48)',
+      valCls: 'text-rose-600',
+    },
+    {
+      tab: 'workers',
+      label: 'Worker Payables',
+      value: `₹${totalWorkerPayable.toLocaleString('en-IN')}`,
+      sub: `${workers.length} stage operators`,
+      icon: Users,
+      grad: 'linear-gradient(135deg,#f59e0b,#d97706)',
+      valCls: 'text-amber-600',
+    },
+    {
+      tab: 'purchases',
+      label: 'Vendor Payables',
+      value: `₹${totalVendorPayable.toLocaleString('en-IN')}`,
+      sub: 'Fabric & raw material bills',
+      icon: Layers,
+      grad: 'linear-gradient(135deg,#0ea5e9,#0284c7)',
+      valCls: 'text-sky-600',
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <button onClick={() => onNavigate('lots')} className="text-left rounded-2xl border bg-white p-4 hover:border-indigo-300 transition">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>Active WIP Lots</span>
-            <Scissors className="w-4 h-4 text-indigo-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-1">{activeLots.length}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">{wipPcs.toLocaleString('en-IN')} pcs in production</div>
-        </button>
-
-        <button onClick={() => onNavigate('articles')} className="text-left rounded-2xl border bg-white p-4 hover:border-emerald-300 transition">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>Final Ready Stock</span>
-            <Package className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-emerald-600 mt-1">{readyStock.toLocaleString('en-IN')} pcs</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Across {articles.length} articles</div>
-        </button>
-
-        <button onClick={() => onNavigate('sales')} className="text-left rounded-2xl border bg-white p-4 hover:border-rose-300 transition">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>Customer Receivables</span>
-            <IndianRupee className="w-4 h-4 text-rose-600" />
-          </div>
-          <div className="text-2xl font-black text-rose-600 mt-1">₹{totalReceivable.toLocaleString('en-IN')}</div>
-          <div className="text-[11px] text-rose-500 font-semibold mt-0.5">
-            {overdueCustomers.length} party payment(s) pending
-          </div>
-        </button>
-
-        <button onClick={() => onNavigate('workers')} className="text-left rounded-2xl border bg-white p-4 hover:border-amber-300 transition">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>Worker Payables</span>
-            <Users className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-2xl font-black text-amber-600 mt-1">₹{totalWorkerPayable.toLocaleString('en-IN')}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">{workers.length} stage operators</div>
-        </button>
-
-        <button onClick={() => onNavigate('purchases')} className="text-left rounded-2xl border bg-white p-4 hover:border-sky-300 transition">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>Vendor Payables</span>
-            <Layers className="w-4 h-4 text-sky-600" />
-          </div>
-          <div className="text-2xl font-black text-sky-700 mt-1">₹{totalVendorPayable.toLocaleString('en-IN')}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Fabric &amp; Raw Materials</div>
-        </button>
+        {kpis.map((k) => {
+          const Icon = k.icon;
+          return (
+            <button key={k.tab} onClick={() => onNavigate(k.tab)} className="erp-card erp-card-hover text-left p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{k.label}</span>
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-sm" style={{ background: k.grad }}>
+                  <Icon className="w-4 h-4" />
+                </div>
+              </div>
+              <div className={`text-2xl font-black mt-2 ${k.valCls}`}>{k.value}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5 font-medium">{k.sub}</div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Flagged Pending Customer Payments */}
-      <div className="rounded-2xl border bg-white overflow-hidden">
-        <div className="px-5 py-3.5 border-b flex items-center justify-between bg-rose-50/70">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600" />
+      <div className="erp-card overflow-hidden">
+        <div className="px-5 py-3.5 border-b flex items-center justify-between bg-gradient-to-r from-rose-50 via-rose-50/50 to-transparent">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shadow-sm">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
             <div>
               <div className="text-sm font-black text-rose-950">Pending &amp; Overdue Customer Payments</div>
               <div className="text-[11px] text-rose-700">Flagged receivables from direct sales invoices</div>
             </div>
           </div>
           <button onClick={() => onNavigate('sales')} className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
-            Open Sales &amp; Billing <ArrowRight className="w-3.5 h-3.5" />
+            Open Billing <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
         {overdueCustomers.length === 0 ? (
@@ -148,8 +167,8 @@ export default function DashboardOverview({
                 {overdueCustomers.map((c) => {
                   const isOverdue = (c.max_days_overdue || 0) > 0;
                   return (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-bold text-slate-900">{c.name}</td>
+                    <tr key={c.id} className="hover:bg-slate-50/80">
+                      <td className="px-4 py-2.5 font-bold">{c.name}</td>
                       <td className="px-4 py-2.5 text-slate-500">{c.city || '—'} {c.phone ? `· ${c.phone}` : ''}</td>
                       <td className="px-4 py-2.5 text-right font-semibold">₹{(c.total_sales || 0).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-2.5 text-right text-emerald-600 font-semibold">₹{(c.total_received || 0).toLocaleString('en-IN')}</td>
@@ -191,13 +210,13 @@ export default function DashboardOverview({
       </div>
 
       {/* 8-Stage WIP Pipeline */}
-      <div className="rounded-2xl border bg-white p-5 space-y-3">
+      <div className="erp-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <div className="text-sm font-black flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-indigo-600" /> 8-Stage Factory Pipeline (Live WIP)
             </div>
-            <div className="text-[11px] text-slate-500">Click Production Lots to advance stages, assign workers &amp; track shortage</div>
+            <div className="text-[11px] text-slate-500">Cutting → Print/Emb → Tailor Stitching → Overlock → Kaj-Button → Washing → Pressman → Packing</div>
           </div>
           <button onClick={() => onNavigate('lots')} className="text-xs font-bold text-indigo-600 hover:underline">
             Manage Lots →
@@ -211,21 +230,27 @@ export default function DashboardOverview({
               return s + (Number(entry?.input_qty) || Number(l.issued_qty) || 0);
             }, 0);
             return (
-              <div key={st.key} className="rounded-xl border p-3 bg-slate-50/70">
+              <button
+                key={st.key}
+                onClick={() => onNavigate('lots')}
+                className="text-left rounded-xl border p-3 bg-gradient-to-b from-slate-50 to-white hover:border-indigo-400 hover:shadow-sm transition"
+              >
                 <div className="text-[10px] font-black text-indigo-600 uppercase">Stage {idx + 1}</div>
                 <div className="text-xs font-bold text-slate-900 mt-0.5 truncate">{st.label}</div>
-                <div className="text-lg font-black text-slate-800 mt-1">{lotsAtStage.length} <span className="text-[10px] font-semibold text-slate-400">lots</span></div>
+                <div className="text-xl font-black text-slate-900 mt-1.5">
+                  {lotsAtStage.length} <span className="text-[10px] font-semibold text-slate-400">lots</span>
+                </div>
                 <div className="text-[11px] font-semibold text-slate-500">{pcsAtStage.toLocaleString('en-IN')} pcs</div>
-              </div>
+              </button>
             );
           })}
         </div>
       </div>
 
-      {/* Low Stock Alerts & Recent Completed Lots */}
+      {/* Low Stock Alerts & Recent Invoices */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl border bg-white p-5 space-y-3">
-          <div className="text-sm font-black text-slate-900">Low Stock Alerts (Fabric &amp; Trims)</div>
+        <div className="erp-card p-5 space-y-3">
+          <div className="text-sm font-black">Low Stock Alerts (Fabric &amp; Trims)</div>
           {lowFabrics.length === 0 && lowMaterials.length === 0 ? (
             <div className="text-xs text-slate-400 py-4 text-center">All fabric &amp; raw material stocks look healthy.</div>
           ) : (
@@ -246,14 +271,14 @@ export default function DashboardOverview({
           )}
         </div>
 
-        <div className="rounded-2xl border bg-white p-5 space-y-3">
-          <div className="text-sm font-black text-slate-900">Recent Invoices ({sales.length})</div>
+        <div className="erp-card p-5 space-y-3">
+          <div className="text-sm font-black">Recent Sales Invoices ({sales.length})</div>
           {sales.length === 0 ? (
             <div className="text-xs text-slate-400 py-4 text-center">No direct sales invoices yet.</div>
           ) : (
             <div className="space-y-2 text-xs">
               {sales.slice(0, 5).map((inv) => (
-                <div key={inv.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border">
+                <div key={inv.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                   <div>
                     <span className="font-mono font-bold text-indigo-700">{inv.invoice_no}</span>
                     <span className="ml-2 font-bold text-slate-800">{inv.customer_name}</span>
