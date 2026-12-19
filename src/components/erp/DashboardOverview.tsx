@@ -167,19 +167,19 @@ export default function DashboardOverview({
   return (
     <div className="space-y-6">
       {/* KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
         {kpis.map((k) => {
           const Icon = k.icon;
           return (
-            <button key={k.tab} onClick={() => onNavigate(k.tab)} className="erp-card erp-card-hover text-left p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{k.label}</span>
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-sm" style={{ background: k.grad }}>
-                  <Icon className="w-4 h-4" />
+            <button key={k.tab} onClick={() => onNavigate(k.tab)} className="erp-card erp-card-hover text-left p-3 sm:p-4">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">{k.label}</span>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0" style={{ background: k.grad }}>
+                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className={`text-2xl font-black mt-2 ${k.valCls}`}>{k.value}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5 font-medium">{k.sub}</div>
+              <div className={`text-lg sm:text-2xl font-black mt-2 truncate ${k.valCls}`}>{k.value}</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 font-medium truncate">{k.sub}</div>
             </button>
           );
         })}

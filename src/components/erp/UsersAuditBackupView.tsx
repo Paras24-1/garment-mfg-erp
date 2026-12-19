@@ -261,7 +261,8 @@ export default function UsersAuditBackupView({
 
       {subTab === 'users' && (
         <div className="rounded-2xl border bg-white overflow-hidden">
-          <table className="w-full text-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                 <th className="px-4 py-3 text-left">User</th>
@@ -344,6 +345,7 @@ export default function UsersAuditBackupView({
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -385,7 +387,8 @@ export default function UsersAuditBackupView({
 
       {subTab === 'trash' && (
         <div className="rounded-2xl border bg-white overflow-hidden">
-          <table className="w-full text-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                 <th className="px-4 py-3 text-left">Deleted At</th>
@@ -412,6 +415,7 @@ export default function UsersAuditBackupView({
               {trash.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-400">Trash is empty.</td></tr>}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -457,7 +461,8 @@ export default function UsersAuditBackupView({
             </div>
           </div>
           {snapshots.length > 0 && (
-            <table className="w-full text-xs border rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border rounded-xl overflow-hidden">
               <tbody>
                 {snapshots.slice(0, 20).map((s) => (
                   <tr key={s.key} className="border-b">
@@ -485,6 +490,7 @@ export default function UsersAuditBackupView({
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}

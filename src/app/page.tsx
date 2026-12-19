@@ -10,6 +10,7 @@ import ArticlesBarcodeView from '@/components/erp/ArticlesBarcodeView';
 import WorkersAccountsView from '@/components/erp/WorkersAccountsView';
 import SalesBillingView from '@/components/erp/SalesBillingView';
 import UsersAuditBackupView from '@/components/erp/UsersAuditBackupView';
+import AiAssistantPanel from '@/components/erp/AiAssistantPanel';
 import {
   Factory,
   Gauge,
@@ -30,6 +31,7 @@ import {
   ScanLine,
   FileText,
   UserCheck,
+  Bot,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -54,6 +56,7 @@ function ErpShell() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [payCust, setPayCust] = useState<Customer | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const [data, setData] = useState<any>({
     vendors: [],
@@ -198,28 +201,34 @@ function ErpShell() {
       </aside>
 
       {/* Main Content */}
-      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-200 pb-16 md:pb-0 ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-200 pb-20 md:pb-0 overflow-x-hidden ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
         <header
-          className={`sticky top-0 z-30 border-b px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 backdrop-blur-md print:hidden ${
+          className={`sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 backdrop-blur-md print:hidden ${
             isDark ? 'bg-slate-950/90 border-slate-800' : 'bg-white/90 border-slate-200'
           }`}
         >
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="md:hidden p-1.5 rounded-lg border border-slate-300">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <button onClick={() => setMobileOpen(true)} className="md:hidden p-1.5 rounded-lg border border-slate-300 shrink-0">
               <Menu className="w-4 h-4" />
             </button>
-            <div>
-              <h1 className="text-sm sm:text-base font-black tracking-tight">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-black tracking-tight truncate">
                 {NAV.find((n) => n.id === activeTab)?.label || 'Command Center'}
               </h1>
-              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                8-Stage Production · Selectable Masters · Barcode Billing · Customer &amp; Karigar Ledgers
+              <p className={`text-[10px] sm:text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                8-Stage Production · Barcode Billing · Customer &amp; Karigar Ledgers
               </p>
             </div>
           </div>
 
           {/* Handy Quick-Jump Command Buttons & Theme Switcher */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0">
+            <button
+              onClick={() => setAiOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm active:scale-95 transition"
+            >
+              <Bot className="w-3.5 h-3.5 text-amber-400" /> <span className="hidden xs:inline">AI</span><span className="hidden sm:inline"> Assist</span>
+            </button>
             <button
               onClick={() => setActiveTab('lots')}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition"
@@ -360,7 +369,7 @@ function ErpShell() {
 
       {/* Mobile Bottom Quick Bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950 border-t border-slate-800 flex items-center justify-around py-1.5 px-1 print:hidden">
-        {visibleNav.slice(0, 5).map((item) => {
+        {visibleNav.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
@@ -376,7 +385,30 @@ function ErpShell() {
             </button>
           );
         })}
+        <button
+          onClick={() => setAiOpen(true)}
+          className="flex flex-col items-center px-2 py-1 rounded-lg text-[10px] font-bold text-amber-400"
+        >
+          <Bot className="w-4 h-4 mb-0.5" />
+          <span>AI</span>
+        </button>
       </nav>
+
+      {/* Desktop Floating AI Assistant Button */}
+      <button
+        onClick={() => setAiOpen(true)}
+        title="Open Factory AI Assistant"
+        className="hidden md:flex fixed bottom-6 right-6 z-40 items-center gap-2 px-4 py-3 rounded-2xl text-white text-xs font-black shadow-2xl hover:scale-105 active:scale-95 transition print:hidden"
+        style={{ background: accentGrad }}
+      >
+        <Bot className="w-4 h-4" /> AI Assistant
+      </button>
+
+      <AiAssistantPanel
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        onNavigate={(tab) => setActiveTab(tab)}
+      />
 
       {toast && (
         <div className="fixed bottom-16 md:bottom-5 right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 border border-indigo-500/40 text-white text-xs font-bold shadow-2xl">
