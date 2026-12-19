@@ -57,13 +57,25 @@ export async function GET(req: Request) {
         articleProducedMap.set(key, (articleProducedMap.get(key) || 0) + (Number(lot.final_packed_qty) || 0));
       }
       for (const st of lot.stages || []) {
-        if (st.worker_id && st.status === 'completed') {
-          const cur = workerStatsMap.get(st.worker_id) || { lots: new Set(), pcs: 0, shortage: 0, earned: 0 };
-          cur.lots.add(Number(lot.lot_no));
-          cur.pcs += Number(st.output_qty) || 0;
-          cur.shortage += Number(st.shortage_qty) || 0;
-          cur.earned += Number(st.wage_amount) || 0;
-          workerStatsMap.set(st.worker_id, cur);
+        if (st.status === 'completed') {
+          if (Array.isArray(st.workers) && st.workers.length > 0) {
+            for (const wa of st.workers) {
+              if (!wa.worker_id) continue;
+              const cur = workerStatsMap.get(wa.worker_id) || { lots: new Set(), pcs: 0, shortage: 0, earned: 0 };
+              cur.lots.add(Number(lot.lot_no));
+              cur.pcs += Number(wa.output_qty) || 0;
+              cur.shortage += Number(wa.shortage_qty) || 0;
+              cur.earned += Number(wa.wage_amount) || 0;
+              workerStatsMap.set(wa.worker_id, cur);
+            }
+          } else if (st.worker_id) {
+            const cur = workerStatsMap.get(st.worker_id) || { lots: new Set(), pcs: 0, shortage: 0, earned: 0 };
+            cur.lots.add(Number(lot.lot_no));
+            cur.pcs += Number(st.output_qty) || 0;
+            cur.shortage += Number(st.shortage_qty) || 0;
+            cur.earned += Number(st.wage_amount) || 0;
+            workerStatsMap.set(st.worker_id, cur);
+          }
         }
       }
     }

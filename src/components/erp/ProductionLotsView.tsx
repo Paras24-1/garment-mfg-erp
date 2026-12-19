@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Scissors,
   Printer,
+  GitBranch,
+  Users,
 } from 'lucide-react';
 import {
   Article,
@@ -63,6 +65,12 @@ export default function ProductionLotsView({
   const [stOutputQty, setStOutputQty] = useState('');
   const [stRejQty, setStRejQty] = useState('0');
   const [stNotes, setStNotes] = useState('');
+  const [stWorkers, setStWorkers] = useState<Array<{ worker_id: string; input_qty: string; output_qty: string; rejection_qty: string; rate_per_pc: string }>>([]);
+
+  // Split Lot Modal
+  const [splitTarget, setSplitTarget] = useState<ProductionLot | null>(null);
+  const [splitQty, setSplitQty] = useState('');
+  const [splitNotes, setSplitNotes] = useState('');
 
   // Print Lot Barcode Card
   const [printLot, setPrintLot] = useState<ProductionLot | null>(null);
@@ -135,10 +143,24 @@ export default function ProductionLotsView({
     setStOutputQty(String(st.output_qty > 0 ? st.output_qty : inQty));
     setStRejQty(String(st.rejection_qty || 0));
     setStNotes(st.notes || '');
+    if (Array.isArray(st.workers) && st.workers.length > 0) {
+      setStWorkers(
+        st.workers.map((w) => ({
+          worker_id: w.worker_id,
+          input_qty: String(w.input_qty),
+          output_qty: String(w.output_qty > 0 ? w.output_qty : w.input_qty),
+          rejection_qty: String(w.rejection_qty || 0),
+          rate_per_pc: String(w.rate_per_pc || 0),
+        }))
+      );
+    } else {
+      setStWorkers([]);
+    }
   };
 
   const handleStageSubmit = async (mode: 'assign' | 'complete' | 'skip') => {
     if (!stageTarget) return;
+    const isMulti = mode !== 'skip' && stWorkers.length > 0;
     const res = await fetch('/api/erp/lots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -147,11 +169,23 @@ export default function ProductionLotsView({
         lot_no: stageTarget.lot.lot_no,
         stage: stageTarget.stage.stage,
         mode,
-        worker_id: stWorkerId,
-        rate_per_pc: Number(stRate) || 0,
-        input_qty: Number(stInputQty) || 0,
-        output_qty: Number(stOutputQty) || 0,
-        rejection_qty: Number(stRejQty) || 0,
+        ...(isMulti
+          ? {
+              workers: stWorkers.map((r) => ({
+                worker_id: r.worker_id,
+                input_qty: Number(r.input_qty) || 0,
+                output_qty: Number(r.output_qty) || 0,
+                rejection_qty: Number(r.rejection_qty) || 0,
+                rate_per_pc: Number(r.rate_per_pc) || 0,
+              })),
+            }
+          : {
+              worker_id: stWorkerId,
+              rate_per_pc: Number(stRate) || 0,
+              input_qty: Number(stInputQty) || 0,
+              output_qty: Number(stOutputQty) || 0,
+              rejection_qty: Number(stRejQty) || 0,
+            }),
         notes: stNotes,
       }),
     });
@@ -168,6 +202,31 @@ export default function ProductionLotsView({
       await onRefresh();
     } else {
       onToast(json.error || 'Stage update failed');
+    }
+  };
+
+  const handleSplitLot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!splitTarget) return;
+    const res = await fetch('/api/erp/lots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'split_lot',
+        lot_no: splitTarget.lot_no,
+        split_qty: Number(splitQty) || 0,
+        notes: splitNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Split Lot #${splitTarget.lot_no} → Created Sub-Lot #${json.lot.lot_no} (${json.lot.issued_qty} pcs)`);
+      setSplitTarget(null);
+      setSplitQty('');
+      setSplitNotes('');
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Split lot failed');
     }
   };
 
@@ -257,6 +316,11 @@ export default function ProductionLotsView({
                   }`}>
                     {lot.status === 'completed' ? 'Ready in Stock' : `Stage: ${lot.current_stage.replace('_', ' ')}`}
                   </span>
+                  {lot.split_label && (
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                      {lot.split_label}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-3">
                   <span>Date: <b>{lot.date}</b></span>
@@ -272,6 +336,18 @@ export default function ProductionLotsView({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {lot.status !== 'completed' && lot.issued_qty > 1 && (
+                  <button
+                    onClick={() => {
+                      setSplitTarget(lot);
+                      setSplitQty(String(Math.floor(lot.issued_qty / 2)));
+                      setSplitNotes('');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700 hover:bg-indigo-100 flex items-center gap-1"
+                  >
+                    <GitBranch className="w-3.5 h-3.5" /> Split Lot
+                  </button>
+                )}
                 <button
                   onClick={() => setPrintLot(lot)}
                   className="px-2.5 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
@@ -500,15 +576,22 @@ export default function ProductionLotsView({
         const { lot, stage } = stageTarget;
         const stageWorkers = workers.filter((w) => w.stage === stage.stage);
         const list = stageWorkers.length > 0 ? stageWorkers : workers;
-        const inQ = Math.max(1, Number(stInputQty) || 1);
-        const outQ = Number(stOutputQty) || 0;
-        const rejQ = Number(stRejQty) || 0;
+        const inQ = stWorkers.length > 0
+          ? Math.max(1, stWorkers.reduce((s, r) => s + (Number(r.input_qty) || 0), 0))
+          : Math.max(1, Number(stInputQty) || 1);
+        const outQ = stWorkers.length > 0
+          ? stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0), 0)
+          : Number(stOutputQty) || 0;
+        const rejQ = stWorkers.length > 0
+          ? stWorkers.reduce((s, r) => s + (Number(r.rejection_qty) || 0), 0)
+          : Number(stRejQty) || 0;
         const shortQ = Math.max(0, inQ - (outQ + rejQ));
         const shortPct = ((shortQ / inQ) * 100).toFixed(2);
+        const totalMultiWage = stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0) * (Number(r.rate_per_pc) || 0), 0);
 
         return (
-          <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
-            <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm overflow-y-auto">
+            <div className={`w-full ${stWorkers.length > 0 ? 'max-w-xl' : 'max-w-md'} rounded-2xl bg-white shadow-2xl overflow-hidden my-auto`}>
               <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
                 <div>
                   <div className="text-sm font-bold">Lot #{lot.lot_no} — {stage.label}</div>
@@ -516,46 +599,171 @@ export default function ProductionLotsView({
                 </div>
                 <button onClick={() => setStageTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
-              <div className="p-5 space-y-3.5 text-xs">
-                <div>
-                  <label className="font-semibold block mb-1">Assign {stage.label} Person *</label>
-                  <select
-                    value={stWorkerId}
-                    onChange={(e) => {
-                      setStWorkerId(e.target.value);
-                      const w = workers.find((x) => x.id === e.target.value);
-                      if (w?.default_rate) setStRate(String(w.default_rate));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border bg-white font-bold"
-                  >
-                    <option value="">— Select Worker / Unit —</option>
-                    {list.map((w) => (
-                      <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
+              <div className="p-5 space-y-3.5 text-xs max-h-[82vh] overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-indigo-600" />
+                    {stWorkers.length > 0 ? `Multiple ${stage.label} Workers (${stWorkers.length})` : `Assign ${stage.label} Person`}
+                  </span>
+                  {stWorkers.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstIn = Number(stInputQty) || lot.issued_qty;
+                        const half = Math.floor(firstIn / 2);
+                        const w1 = workers.find((x) => x.id === stWorkerId) || list[0];
+                        const w2 = list.find((x) => x.id !== w1?.id) || list[0];
+                        setStWorkers([
+                          { worker_id: w1?.id || '', input_qty: String(half), output_qty: String(half), rejection_qty: '0', rate_per_pc: String(stRate || w1?.default_rate || 0) },
+                          { worker_id: w2?.id || '', input_qty: String(firstIn - half), output_qty: String(firstIn - half), rejection_qty: '0', rate_per_pc: String(w2?.default_rate || stRate || 0) },
+                        ]);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-[11px]"
+                    >
+                      + Add Multiple Tailors / Workers
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setStWorkers([])}
+                      className="text-[11px] font-bold text-slate-500 hover:text-slate-800 underline"
+                    >
+                      Switch to Single Worker
+                    </button>
+                  )}
+                </div>
+
+                {stWorkers.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {stWorkers.map((row, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={row.worker_id}
+                            onChange={(e) => {
+                              const w = workers.find((x) => x.id === e.target.value);
+                              setStWorkers((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, worker_id: e.target.value, rate_per_pc: w?.default_rate ? String(w.default_rate) : r.rate_per_pc } : r))
+                              );
+                            }}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                          >
+                            <option value="">— Select Worker #{idx + 1} —</option>
+                            {list.map((w) => (
+                              <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
+                            ))}
+                          </select>
+                          {stWorkers.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setStWorkers((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-rose-600 font-bold px-2 py-1"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          <div>
+                            <label className="text-[10px] text-slate-500 font-semibold">Input</label>
+                            <input
+                              type="number"
+                              value={row.input_qty}
+                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, input_qty: e.target.value } : r)))}
+                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-500 font-semibold">Rate ₹</label>
+                            <input
+                              type="number"
+                              step="any"
+                              value={row.rate_per_pc}
+                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, rate_per_pc: e.target.value } : r)))}
+                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-emerald-700 font-semibold">Output</label>
+                            <input
+                              type="number"
+                              value={row.output_qty}
+                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, output_qty: e.target.value } : r)))}
+                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-black text-emerald-700"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-rose-700 font-semibold">Reject</label>
+                            <input
+                              type="number"
+                              value={row.rejection_qty}
+                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, rejection_qty: e.target.value } : r)))}
+                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold text-rose-700"
+                            />
+                          </div>
+                        </div>
+                      </div>
                     ))}
-                  </select>
-                </div>
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStWorkers((p) => [
+                            ...p,
+                            { worker_id: list[0]?.id || '', input_qty: '0', output_qty: '0', rejection_qty: '0', rate_per_pc: String(list[0]?.default_rate || stRate || 0) },
+                          ])
+                        }
+                        className="text-xs font-bold text-indigo-600 hover:underline"
+                      >
+                        + Add Another Worker
+                      </button>
+                      <span className="text-[11px] font-bold text-slate-600">
+                        Total In: <b>{inQ}</b> · Out: <b className="text-emerald-700">{outQ}</b> · Wages: <b>₹{totalMultiWage.toLocaleString('en-IN')}</b>
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <select
+                        value={stWorkerId}
+                        onChange={(e) => {
+                          setStWorkerId(e.target.value);
+                          const w = workers.find((x) => x.id === e.target.value);
+                          if (w?.default_rate) setStRate(String(w.default_rate));
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border bg-white font-bold"
+                      >
+                        <option value="">— Select Worker / Unit —</option>
+                        {list.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
+                        ))}
+                      </select>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold block mb-1">Input Qty</label>
-                    <input type="number" value={stInputQty} onChange={(e) => setStInputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
-                  </div>
-                  <div>
-                    <label className="font-semibold block mb-1">Rate (₹/pc)</label>
-                    <input type="number" step="any" value={stRate} onChange={(e) => setStRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
-                  </div>
-                </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-semibold block mb-1">Input Qty</label>
+                        <input type="number" value={stInputQty} onChange={(e) => setStInputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                      </div>
+                      <div>
+                        <label className="font-semibold block mb-1">Rate (₹/pc)</label>
+                        <input type="number" step="any" value={stRate} onChange={(e) => setStRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold block mb-1 text-emerald-700">Output / Received Qty</label>
-                    <input type="number" value={stOutputQty} onChange={(e) => setStOutputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black text-emerald-700" />
-                  </div>
-                  <div>
-                    <label className="font-semibold block mb-1 text-rose-700">Rejection Qty</label>
-                    <input type="number" value={stRejQty} onChange={(e) => setStRejQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold text-rose-700" />
-                  </div>
-                </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-semibold block mb-1 text-emerald-700">Output / Received Qty</label>
+                        <input type="number" value={stOutputQty} onChange={(e) => setStOutputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black text-emerald-700" />
+                      </div>
+                      <div>
+                        <label className="font-semibold block mb-1 text-rose-700">Rejection Qty</label>
+                        <input type="number" value={stRejQty} onChange={(e) => setStRejQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold text-rose-700" />
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
                   <span className="font-semibold text-amber-900 flex items-center gap-1">
@@ -596,6 +804,45 @@ export default function ProductionLotsView({
           </div>
         );
       })()}
+
+      {/* SPLIT LOT MODAL */}
+      {splitTarget && (
+        <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Split Lot #{splitTarget.lot_no}</span>
+              <button onClick={() => setSplitTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSplitLot} className="p-5 space-y-3 text-xs">
+              <div className="text-[11px] text-slate-500">
+                Current Lot Qty: <b>{splitTarget.issued_qty} pcs</b> ({splitTarget.article_code}). Enter pieces to spin off into a new Sub-Lot:
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Split Qty (pcs) *</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={splitTarget.issued_qty - 1}
+                  value={splitQty}
+                  onChange={(e) => setSplitQty(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border font-black text-base"
+                />
+              </div>
+              <input
+                value={splitNotes}
+                onChange={(e) => setSplitNotes(e.target.value)}
+                placeholder="Reason / unit note (optional)"
+                className="w-full px-3 py-2 rounded-xl border"
+              />
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setSplitTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold">Create Sub-Lot</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* PRINT LOT BARCODE */}
       {printLot && (

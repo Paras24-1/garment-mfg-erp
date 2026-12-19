@@ -249,6 +249,114 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true, lot: updated });
       }
 
+      // Multi-worker / multi-tailor allocation inside the same lot
+      if (Array.isArray(body.workers) && body.workers.length > 0) {
+        const allocs: any[] = [];
+        for (const row of body.workers) {
+          const w = workers.find((x) => x.id === row.worker_id);
+          const wIn = Math.max(0, Number(row.input_qty) || 0);
+          if (!w || wIn <= 0) {
+            return NextResponse.json({ success: false, error: 'Each worker row needs a valid Worker and Input Qty > 0' }, { status: 400 });
+          }
+          const wRate = row.rate_per_pc !== undefined ? Math.max(0, Number(row.rate_per_pc) || 0) : Number(w.default_rate) || 0;
+          const wOut = mode === 'complete' ? Math.max(0, Number(row.output_qty) || 0) : 0;
+          const wRej = mode === 'complete' ? Math.max(0, Number(row.rejection_qty) || 0) : 0;
+          if (mode === 'complete' && wOut + wRej > wIn) {
+            return NextResponse.json(
+              { success: false, error: `${w.name}: Output (${wOut}) + Rejection (${wRej}) cannot exceed Input (${wIn})` },
+              { status: 400 }
+            );
+          }
+          const wShort = mode === 'complete' ? Math.max(0, wIn - (wOut + wRej)) : 0;
+          allocs.push({
+            worker_id: w.id,
+            worker_name: w.name,
+            input_qty: wIn,
+            output_qty: wOut,
+            rejection_qty: wRej,
+            shortage_qty: wShort,
+            rate_per_pc: wRate,
+            wage_amount: wOut * wRate,
+          });
+        }
+
+        const totalIn = allocs.reduce((s, a) => s + a.input_qty, 0);
+        const totalOut = allocs.reduce((s, a) => s + a.output_qty, 0);
+        const totalRej = allocs.reduce((s, a) => s + a.rejection_qty, 0);
+        const totalShort = allocs.reduce((s, a) => s + a.shortage_qty, 0);
+        const totalWage = allocs.reduce((s, a) => s + a.wage_amount, 0);
+        const avgRate = totalOut > 0 ? Number((totalWage / totalOut).toFixed(2)) : allocs[0].rate_per_pc;
+        const summaryNames = allocs
+          .map((a) => `${a.worker_name} (${mode === 'complete' ? a.output_qty : a.input_qty})`)
+          .join(', ');
+        const dateStamp = body.date || new Date().toISOString().slice(0, 10);
+
+        if (mode === 'assign') {
+          lot.stages[stIdx] = {
+            ...stage,
+            status: 'in_progress',
+            worker_id: allocs[0].worker_id,
+            worker_name: summaryNames,
+            workers: allocs,
+            rate_per_pc: avgRate,
+            input_qty: totalIn,
+            date_in: stage.date_in || dateStamp,
+            notes: body.notes !== undefined ? String(body.notes) : stage.notes,
+          };
+          lot.current_stage = stageKey;
+          const updated = computeLotCostsAndShortage(lot);
+          lots[idx] = updated;
+          await writeStore(LOTS_KEY, LOTS_FILE, lots);
+          await logAudit(req, {
+            action: 'STAGE',
+            entity_type: 'lot',
+            entity_id: lot.lot_no,
+            label: `Lot #${lot.lot_no} · ${stage.label} split across ${allocs.length} workers`,
+            details: summaryNames,
+          });
+          return NextResponse.json({ success: true, lot: updated });
+        }
+
+        lot.stages[stIdx] = {
+          ...stage,
+          status: 'completed',
+          worker_id: allocs[0].worker_id,
+          worker_name: summaryNames,
+          workers: allocs,
+          rate_per_pc: avgRate,
+          input_qty: totalIn,
+          output_qty: totalOut,
+          rejection_qty: totalRej,
+          shortage_qty: totalShort,
+          shortage_pct: totalIn > 0 ? Number(((totalShort / totalIn) * 100).toFixed(2)) : 0,
+          wage_amount: totalWage,
+          date_in: stage.date_in || dateStamp,
+          date_out: dateStamp,
+          notes: body.notes !== undefined ? String(body.notes) : stage.notes,
+        };
+
+        const nextIdx = lot.stages.findIndex((s: any, i: number) => i > stIdx && s.status === 'pending');
+        if (nextIdx !== -1) {
+          lot.stages[nextIdx].status = 'in_progress';
+          lot.stages[nextIdx].input_qty = totalOut;
+          lot.stages[nextIdx].date_in = dateStamp;
+          lot.current_stage = lot.stages[nextIdx].stage;
+        } else {
+          lot.current_stage = 'completed';
+        }
+        const updated = computeLotCostsAndShortage(lot);
+        lots[idx] = updated;
+        await writeStore(LOTS_KEY, LOTS_FILE, lots);
+        await logAudit(req, {
+          action: 'STAGE',
+          entity_type: 'lot',
+          entity_id: lot.lot_no,
+          label: `Lot #${lot.lot_no} · Completed ${stage.label} (${allocs.length} workers)`,
+          details: `${summaryNames} · Total Out: ${totalOut} · Wages: ₹${totalWage}`,
+        });
+        return NextResponse.json({ success: true, lot: updated });
+      }
+
       const worker = workers.find((w) => w.id === body.worker_id);
       const workerName = worker?.name || stage.worker_name || '';
       const workerId = worker?.id || stage.worker_id || '';
@@ -334,6 +442,82 @@ export async function POST(req: Request) {
         details: `By ${workerName || 'Staff'} · Out: ${outputQty}, Rej: ${rejectionQty}, Short: ${shortageQty} (${shortagePct}%) · Wage ₹${wageAmount}`,
       });
       return NextResponse.json({ success: true, lot: updated });
+    }
+
+    if (action === 'split_lot') {
+      const lots = await readStore<any[]>(LOTS_KEY, LOTS_FILE, []);
+      const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
+      const parent = lots[idx];
+      if (parent.status === 'completed') {
+        return NextResponse.json({ success: false, error: 'Cannot split an already completed lot' }, { status: 400 });
+      }
+      const splitQty = Math.floor(Number(body.split_qty) || 0);
+      if (splitQty <= 0 || splitQty >= Number(parent.issued_qty)) {
+        return NextResponse.json(
+          { success: false, error: `Split qty must be between 1 and ${Math.max(1, Number(parent.issued_qty) - 1)}` },
+          { status: 400 }
+        );
+      }
+
+      const nextLotNo = lots.reduce((m, l) => Math.max(m, Number(l.lot_no) || 0), 0) + 1;
+      const ratio = splitQty / Number(parent.issued_qty);
+      const remainQty = Number(parent.issued_qty) - splitQty;
+
+      // Adjust parent current active stage input_qty & fabrics_used proportionally
+      const curIdx = parent.stages.findIndex((s: any) => s.stage === parent.current_stage);
+      if (curIdx !== -1 && parent.stages[curIdx].input_qty > splitQty) {
+        parent.stages[curIdx].input_qty = Math.max(1, parent.stages[curIdx].input_qty - splitQty);
+      }
+      const childFabrics = (parent.fabrics_used || []).map((f: any) => {
+        const q = Number((f.qty * ratio).toFixed(2));
+        f.qty = Number((f.qty - q).toFixed(2));
+        f.cost = Number((f.qty * f.rate).toFixed(2));
+        return { ...f, qty: q, cost: Number((q * f.rate).toFixed(2)) };
+      });
+      const childMaterials = (parent.materials_used || []).map((m: any) => {
+        const q = Number((m.qty * ratio).toFixed(2));
+        m.qty = Number((m.qty - q).toFixed(2));
+        m.cost = Number((m.qty * m.rate).toFixed(2));
+        return { ...m, qty: q, cost: Number((q * m.rate).toFixed(2)) };
+      });
+
+      parent.issued_qty = remainQty;
+      lots[idx] = computeLotCostsAndShortage(parent);
+
+      const childStages = (parent.stages || []).map((s: any, sIdx: number) => ({
+        ...s,
+        workers: undefined,
+        input_qty: sIdx === curIdx ? splitQty : s.status === 'completed' ? Math.round((s.input_qty || 0) * ratio) : 0,
+        output_qty: s.status === 'completed' ? Math.round((s.output_qty || 0) * ratio) : 0,
+        rejection_qty: 0,
+        shortage_qty: 0,
+        wage_amount: s.status === 'completed' ? Math.round((s.output_qty || 0) * ratio) * (s.rate_per_pc || 0) : 0,
+      }));
+
+      const childLot = computeLotCostsAndShortage({
+        ...parent,
+        id: `LOT-${String(nextLotNo).padStart(3, '0')}`,
+        lot_no: nextLotNo,
+        parent_lot_no: parent.lot_no,
+        split_label: `Split from #${parent.lot_no}`,
+        issued_qty: splitQty,
+        fabrics_used: childFabrics,
+        materials_used: childMaterials,
+        stages: childStages,
+        notes: String(body.notes || `Split ${splitQty} pcs from Lot #${parent.lot_no}`).trim(),
+      });
+
+      lots.unshift(childLot);
+      await writeStore(LOTS_KEY, LOTS_FILE, lots);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'lot',
+        entity_id: nextLotNo,
+        label: `Split Lot #${parent.lot_no} → New Sub-Lot #${nextLotNo} (${splitQty} pcs)`,
+        details: `Parent Lot #${parent.lot_no} remaining: ${remainQty} pcs`,
+      });
+      return NextResponse.json({ success: true, lot: childLot });
     }
 
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });

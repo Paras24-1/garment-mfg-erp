@@ -120,6 +120,17 @@ export interface Worker {
   balance_due?: number;
 }
 
+export interface StageWorkerAllocation {
+  worker_id: string;
+  worker_name: string;
+  input_qty: number;
+  output_qty: number;
+  rejection_qty: number;
+  shortage_qty: number;
+  rate_per_pc: number;
+  wage_amount: number;
+}
+
 export interface LotStageEntry {
   stage: StageKey;
   label: string;
@@ -127,6 +138,7 @@ export interface LotStageEntry {
   status: 'pending' | 'in_progress' | 'completed' | 'skipped';
   worker_id: string;
   worker_name: string;
+  workers?: StageWorkerAllocation[];
   rate_per_pc: number;
   input_qty: number;
   output_qty: number;
@@ -178,6 +190,8 @@ export interface ProductionLot {
   total_shortage_qty: number;
   total_shortage_pct: number;
   status: 'in_production' | 'completed';
+  parent_lot_no?: number;
+  split_label?: string;
   notes?: string;
 }
 
