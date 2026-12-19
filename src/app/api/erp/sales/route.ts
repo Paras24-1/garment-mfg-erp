@@ -1,0 +1,205 @@
+import { NextResponse } from 'next/server';
+import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
+
+const CUST_KEY = 'mfg:customers';
+const CUST_FILE = 'customers.json';
+const SALES_KEY = 'mfg:sales';
+const SALES_FILE = 'sales.json';
+const CPAY_KEY = 'mfg:customer_payments';
+const CPAY_FILE = 'customer_payments.json';
+
+function computeDueDate(dateStr: string, creditDays: number) {
+  const d = new Date(dateStr || new Date().toISOString().slice(0, 10));
+  d.setDate(d.getDate() + Math.max(0, creditDays));
+  return d.toISOString().slice(0, 10);
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const action = body.action;
+
+    if (action === 'add_customer') {
+      const customers = await readStore<any[]>(CUST_KEY, CUST_FILE, []);
+      const name = String(body.name || '').trim();
+      if (!name) return NextResponse.json({ success: false, error: 'Customer name is required' }, { status: 400 });
+      if (customers.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+        return NextResponse.json({ success: false, error: `Customer "${name}" already exists` }, { status: 400 });
+      }
+      const nextNo = customers.reduce((m, c) => Math.max(m, Number(c.serial_no) || 0), 0) + 1;
+      const customer = {
+        id: `CUST-${String(nextNo).padStart(3, '0')}`,
+        serial_no: nextNo,
+        name,
+        phone: String(body.phone || '').trim(),
+        city: String(body.city || '').trim(),
+        gstin: String(body.gstin || '').trim().toUpperCase(),
+        credit_days: Math.max(0, Number(body.credit_days ?? 15) || 0),
+      };
+      customers.push(customer);
+      await writeStore(CUST_KEY, CUST_FILE, customers);
+      await logAudit(req, { action: 'CREATE', entity_type: 'customer', entity_id: customer.id, label: customer.name, details: customer.city });
+      return NextResponse.json({ success: true, customer });
+    }
+
+    if (action === 'create_invoice') {
+      const [customers, sales, articles, lots] = await Promise.all([
+        readStore<any[]>(CUST_KEY, CUST_FILE, []),
+        readStore<any[]>(SALES_KEY, SALES_FILE, []),
+        readStore<any[]>('mfg:articles', 'articles.json', []),
+        readStore<any[]>('mfg:lots', 'lots.json', []),
+      ]);
+
+      const customer = customers.find((c) => c.id === body.customer_id);
+      if (!customer) return NextResponse.json({ success: false, error: 'Please select a Customer' }, { status: 400 });
+
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      if (rawItems.length === 0) return NextResponse.json({ success: false, error: 'Scan or select at least 1 article' }, { status: 400 });
+
+      const items: any[] = [];
+      for (const it of rawItems) {
+        const art = articles.find((a) => a.id === it.article_id || a.barcode === it.barcode);
+        const qty = Math.max(1, Number(it.qty) || 0);
+        const rate = Math.max(0, Number(it.rate ?? art?.wholesale_rate) || 0);
+        if (!art) return NextResponse.json({ success: false, error: 'Article not found' }, { status: 400 });
+
+        const produced = lots
+          .filter((l) => (l.article_id === art.id || l.article_code === art.code) && (l.status === 'completed' || Number(l.final_packed_qty) > 0))
+          .reduce((s, l) => s + (Number(l.final_packed_qty) || 0), 0);
+        const sold = sales
+          .reduce((s, inv) => s + (inv.items || []).filter((x: any) => x.article_id === art.id).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
+        const readyStock = Math.max(0, produced - sold);
+
+        if (qty > readyStock) {
+          return NextResponse.json(
+            { success: false, error: `Insufficient Ready Stock for ${art.code}: only ${readyStock} pcs available` },
+            { status: 400 }
+          );
+        }
+
+        items.push({
+          article_id: art.id,
+          article_code: art.code,
+          article_name: art.name,
+          barcode: art.barcode,
+          qty,
+          rate,
+          amount: qty * rate,
+        });
+      }
+
+      const date = body.date || new Date().toISOString().slice(0, 10);
+      const dueDate = computeDueDate(date, Number(body.credit_days ?? customer.credit_days ?? 15) || 0);
+      const subtotal = items.reduce((s, i) => s + i.amount, 0);
+      const discount = Math.max(0, Number(body.discount) || 0);
+      const netAmount = Math.max(0, subtotal - discount);
+      const paidAmount = Math.min(netAmount, Math.max(0, Number(body.paid_amount) || 0));
+      const balanceDue = Math.max(0, netAmount - paidAmount);
+
+      const nextNo = sales.reduce((m, s) => Math.max(m, Number(s.serial_no) || 0), 0) + 1;
+      const invoice = {
+        id: `INV-${String(nextNo).padStart(3, '0')}`,
+        invoice_no: `INV-${String(nextNo).padStart(3, '0')}`,
+        serial_no: nextNo,
+        date,
+        due_date: dueDate,
+        customer_id: customer.id,
+        customer_name: customer.name,
+        items,
+        total_qty: items.reduce((s, i) => s + i.qty, 0),
+        subtotal,
+        discount,
+        net_amount: netAmount,
+        paid_amount: paidAmount,
+        balance_due: balanceDue,
+        payment_mode: body.payment_mode || (paidAmount >= netAmount ? 'Cash' : 'Credit'),
+        status: balanceDue <= 0 ? 'Paid' : paidAmount > 0 ? 'Partial' : 'Pending',
+        notes: String(body.notes || '').trim(),
+      };
+
+      sales.unshift(invoice);
+      await writeStore(SALES_KEY, SALES_FILE, sales);
+      await logAudit(req, {
+        action: 'SALE',
+        entity_type: 'invoice',
+        entity_id: invoice.id,
+        label: `${invoice.invoice_no} → ${customer.name}`,
+        details: `${invoice.total_qty} pcs · Net ₹${netAmount} · Paid ₹${paidAmount} · Due ₹${balanceDue}`,
+      });
+      return NextResponse.json({ success: true, invoice });
+    }
+
+    if (action === 'receive_payment') {
+      const [customers, payments] = await Promise.all([
+        readStore<any[]>(CUST_KEY, CUST_FILE, []),
+        readStore<any[]>(CPAY_KEY, CPAY_FILE, []),
+      ]);
+      const customer = customers.find((c) => c.id === body.customer_id);
+      const amount = Number(body.amount) || 0;
+      if (!customer || amount <= 0) {
+        return NextResponse.json({ success: false, error: 'Select customer and enter amount > 0' }, { status: 400 });
+      }
+      const nextNo = payments.reduce((m, p) => Math.max(m, Number(p.serial_no) || 0), 0) + 1;
+      const receipt = {
+        id: `RCP-${String(nextNo).padStart(3, '0')}`,
+        serial_no: nextNo,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        customer_id: customer.id,
+        customer_name: customer.name,
+        invoice_id: body.invoice_id || '',
+        amount,
+        mode: body.mode || 'Bank / UPI',
+        notes: String(body.notes || 'Customer payment received').trim(),
+      };
+      payments.unshift(receipt);
+      await writeStore(CPAY_KEY, CPAY_FILE, payments);
+      await logAudit(req, {
+        action: 'PAYMENT',
+        entity_type: 'customer_payment',
+        entity_id: receipt.id,
+        label: `${receipt.id} ← ${customer.name}`,
+        details: `₹${amount} (${receipt.mode})`,
+      });
+      return NextResponse.json({ success: true, receipt });
+    }
+
+    return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const type = searchParams.get('type');
+    const id = searchParams.get('id');
+    if (!id) return NextResponse.json({ success: false, error: 'Missing id' }, { status: 400 });
+
+    const map: Record<string, { key: string; file: string; entity: string; labelFn: (x: any) => string }> = {
+      invoice: { key: SALES_KEY, file: SALES_FILE, entity: 'invoice', labelFn: (x) => `${x.invoice_no} · ₹${x.net_amount} (${x.customer_name})` },
+      customer: { key: CUST_KEY, file: CUST_FILE, entity: 'customer', labelFn: (x) => `${x.id} · ${x.name}` },
+      customer_payment: { key: CPAY_KEY, file: CPAY_FILE, entity: 'customer_payment', labelFn: (x) => `${x.id} · ₹${x.amount} (${x.customer_name})` },
+    };
+    const cfg = map[String(type || '')];
+    if (!cfg) return NextResponse.json({ success: false, error: 'Invalid delete type' }, { status: 400 });
+
+    const all = await readStore<any[]>(cfg.key, cfg.file, []);
+    const target = all.find((x) => x.id === id);
+    if (target) {
+      await moveToTrash(req, {
+        entity_type: cfg.entity,
+        entity_id: target.id,
+        label: cfg.labelFn(target),
+        store_key: cfg.key,
+        store_file: cfg.file,
+        data: target,
+      });
+    }
+    await writeStore(cfg.key, cfg.file, all.filter((x) => x.id !== id));
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}

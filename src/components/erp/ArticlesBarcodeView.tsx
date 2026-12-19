@@ -1,0 +1,244 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Plus, Printer, Trash2, X, QrCode } from 'lucide-react';
+import BarcodeSvg from '@/components/BarcodeSvg';
+import { Article, STAGE_DEFINITIONS, StageKey } from '@/types/erp';
+
+export default function ArticlesBarcodeView({
+  articles,
+  canDelete,
+  onRefresh,
+  onToast,
+}: {
+  articles: Article[];
+  canDelete: boolean;
+  onRefresh: () => Promise<void>;
+  onToast: (msg: string) => void;
+}) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('Hoodie / Sweatshirt');
+  const [sizes, setSizes] = useState('M / L / XL');
+  const [stdFab, setStdFab] = useState('1.35');
+  const [mrp, setMrp] = useState('');
+  const [wholesaleRate, setWholesaleRate] = useState('');
+  const [stageRates, setStageRates] = useState<Partial<Record<StageKey, string>>>({});
+  const [printArticle, setPrintArticle] = useState<Article | null>(null);
+  const [labelCount, setLabelCount] = useState(6);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericRates: Partial<Record<StageKey, number>> = {};
+    STAGE_DEFINITIONS.forEach((s) => {
+      if (stageRates[s.key]) numericRates[s.key] = Number(stageRates[s.key]) || 0;
+    });
+    const res = await fetch('/api/erp/articles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        name,
+        category,
+        sizes,
+        std_fabric_per_pc: Number(stdFab) || 0,
+        mrp: Number(mrp) || 0,
+        wholesale_rate: Number(wholesaleRate) || 0,
+        stage_rates: numericRates,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Saved Article ${json.article.code} (Barcode: ${json.article.barcode})`);
+      setShowAdd(false);
+      setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setStageRates({});
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to save article');
+    }
+  };
+
+  const handleDelete = async (a: Article) => {
+    if (!canDelete) return;
+    if (!window.confirm(`Move Article ${a.code} to Trash?`)) return;
+    const res = await fetch(`/api/erp/articles?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Moved ${a.code} to Trash`);
+      await onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-black text-slate-900">Articles, Ready Stock &amp; Printable Barcodes</div>
+          <div className="text-xs text-slate-500">Every article gets a scannable Code-128 barcode for direct sales billing</div>
+        </div>
+        <button
+          onClick={() => setShowAdd(true)}
+          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" /> Add Article
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {articles.map((a) => (
+          <div key={a.id} className="rounded-2xl border bg-white p-4 space-y-3">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-[11px] font-mono font-black text-indigo-600">{a.code} · {a.category}</div>
+                <div className="text-sm font-black text-slate-900">{a.name}</div>
+                <div className="text-[11px] text-slate-500">Sizes: {a.sizes} · Std Fab: {a.std_fabric_per_pc} mtr/pc</div>
+              </div>
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
+                (a.ready_stock || 0) > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              }`}>
+                {a.ready_stock || 0} Ready
+              </span>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-50 border flex items-center justify-center">
+              <BarcodeSvg value={a.barcode} height={38} width={1.4} />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 rounded-xl p-2">
+              <div>
+                <div className="text-[10px] text-slate-400">Wholesale</div>
+                <div className="font-black text-slate-900">₹{a.wholesale_rate}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">MRP</div>
+                <div className="font-bold text-slate-700">₹{a.mrp}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">Sold</div>
+                <div className="font-bold text-indigo-600">{a.sold_qty || 0} pcs</div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPrintArticle(a)}
+                className="flex-1 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print Barcode Labels
+              </button>
+              {canDelete && (
+                <button onClick={() => handleDelete(a)} className="p-2 rounded-xl border text-rose-600 hover:bg-rose-50">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+        {articles.length === 0 && (
+          <div className="col-span-full rounded-2xl border bg-white p-10 text-center text-xs text-slate-400">
+            No articles created yet. Click <b>+ Add Article</b> to create your first garment article with auto-generated barcode.
+          </div>
+        )}
+      </div>
+
+      {/* ADD ARTICLE MODAL */}
+      {showAdd && (
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold flex items-center gap-2"><QrCode className="w-4 h-4 text-emerald-400" /> New Article &amp; Auto Barcode</span>
+              <button onClick={() => setShowAdd(false)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSave} className="p-5 space-y-3.5 overflow-y-auto text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">Article Code *</label>
+                  <input required value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. HD-270" className="w-full px-3 py-2 rounded-xl border uppercase font-bold" />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Article Name *</label>
+                  <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Heavy Fleece Hoodie" className="w-full px-3 py-2 rounded-xl border" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" className="px-3 py-2 rounded-xl border" />
+                <input value={sizes} onChange={(e) => setSizes(e.target.value)} placeholder="Sizes (M/L/XL)" className="px-3 py-2 rounded-xl border" />
+                <input type="number" step="any" value={stdFab} onChange={(e) => setStdFab(e.target.value)} placeholder="Std Fab/pc" className="px-3 py-2 rounded-xl border" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">Wholesale Rate (₹/pc) *</label>
+                  <input type="number" required value={wholesaleRate} onChange={(e) => setWholesaleRate(e.target.value)} placeholder="e.g. 420" className="w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">MRP (₹/pc)</label>
+                  <input type="number" value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 999" className="w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                <div className="font-bold text-slate-700 text-[11px] uppercase">Default Stage Rates (₹/pc · Optional)</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {STAGE_DEFINITIONS.map((st) => (
+                    <div key={st.key}>
+                      <label className="text-[10px] text-slate-500 block">{st.label}</label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={stageRates[st.key] || ''}
+                        onChange={(e) => setStageRates((p) => ({ ...p, [st.key]: e.target.value }))}
+                        placeholder="₹0"
+                        className="w-full px-2 py-1 rounded-lg border bg-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button type="button" onClick={() => setShowAdd(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Save Article</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PRINT BARCODE LABELS MODAL */}
+      {printArticle && (
+        <div className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between print:hidden">
+              <div className="text-sm font-bold">Print Barcode Labels — {printArticle.code}</div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={labelCount}
+                  onChange={(e) => setLabelCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-16 px-2 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold text-center"
+                />
+                <button onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-xs font-bold flex items-center gap-1">
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+                <button onClick={() => setPrintArticle(null)}><X className="w-4 h-4 text-slate-400" /></button>
+              </div>
+            </div>
+            <div className="p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {Array.from({ length: labelCount }).map((_, idx) => (
+                <div key={idx} className="border border-slate-300 rounded-xl p-2.5 text-center bg-white space-y-1">
+                  <div className="text-[11px] font-black text-slate-900 truncate">{printArticle.name}</div>
+                  <div className="text-[10px] font-mono font-bold text-slate-600">{printArticle.code} · {printArticle.sizes}</div>
+                  <div className="flex justify-center">
+                    <BarcodeSvg value={printArticle.barcode} height={36} width={1.3} />
+                  </div>
+                  <div className="text-[11px] font-black text-slate-900">MRP ₹{printArticle.mrp || printArticle.wholesale_rate}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
