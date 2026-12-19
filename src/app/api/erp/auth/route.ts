@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
+import { attachSessionCookie, clearSessionCookie, getSessionUser } from '@/lib/session';
 
 const KEY = 'mfg:users';
 const FILE = 'users.json';
@@ -56,21 +57,63 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Account disabled by Owner.' }, { status: 403 });
     }
 
-    return NextResponse.json({
+    const sessionPayload = {
+      id: matched.id,
+      name: matched.name,
+      email: matched.email || undefined,
+      role: matched.role as 'owner' | 'manager' | 'staff',
+      canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
+      canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
+      canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
+      allowedSections: matched.role === 'owner' ? undefined : Array.isArray(matched.allowedSections) ? matched.allowedSections : undefined,
+    };
+
+    const res = NextResponse.json({
       success: true,
       user: {
-        id: matched.id,
-        name: matched.name,
-        email: matched.email || undefined,
-        role: matched.role,
-        canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
-        canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
-        canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
-        allowedSections: matched.role === 'owner' ? undefined : Array.isArray(matched.allowedSections) ? matched.allowedSections : undefined,
+        ...sessionPayload,
         loginTime: new Date().toISOString(),
       },
     });
+    attachSessionCookie(res, sessionPayload);
+    return res;
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
+}
+
+export async function GET(req: Request) {
+  const session = getSessionUser(req);
+  if (!session) {
+    return NextResponse.json({ success: false, error: 'Not signed in' }, { status: 401 });
+  }
+  const users = await readStore<any[]>(KEY, FILE, DEFAULT_OWNER);
+  const current = users.find((u) => u.id === session.id);
+  if (!current || current.active === false) {
+    const res = NextResponse.json({ success: false, error: 'Account disabled or removed' }, { status: 401 });
+    clearSessionCookie(res);
+    return res;
+  }
+  const fresh = {
+    id: current.id,
+    name: current.name,
+    email: current.email || undefined,
+    role: current.role as 'owner' | 'manager' | 'staff',
+    canEdit: current.role === 'owner' ? true : Boolean(current.canEdit),
+    canDelete: current.role === 'owner' ? true : Boolean(current.canDelete),
+    canPay: current.role === 'owner' ? true : Boolean(current.canPay),
+    allowedSections: current.role === 'owner' ? undefined : Array.isArray(current.allowedSections) ? current.allowedSections : undefined,
+  };
+  const res = NextResponse.json({
+    success: true,
+    user: { ...fresh, loginTime: new Date().toISOString() },
+  });
+  attachSessionCookie(res, fresh);
+  return res;
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ success: true });
+  clearSessionCookie(res);
+  return res;
 }

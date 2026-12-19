@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
+import { requireAuth } from '@/lib/session';
 
 const KEY = 'mfg:users';
 const FILE = 'users.json';
@@ -15,11 +16,13 @@ const DEFAULT_OWNER = [
 ];
 
 function sanitize(u: any) {
-  const { passwordHash, password, ...rest } = u;
-  return { ...rest, email: u.email || '', hasPassword: Boolean(passwordHash || password) };
+  const { passwordHash, password, pin, ...rest } = u;
+  return { ...rest, email: u.email || '', hasPassword: Boolean(passwordHash || password), hasPin: Boolean(pin) };
 }
 
 export async function POST(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const users = await readStore<any[]>(KEY, FILE, DEFAULT_OWNER);
@@ -62,6 +65,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const users = await readStore<any[]>(KEY, FILE, DEFAULT_OWNER);
@@ -76,7 +81,16 @@ export async function PATCH(req: Request) {
     }
 
     const nextPin = body.pin !== undefined ? String(body.pin).trim() || undefined : users[idx].pin;
+    if (nextPin && nextPin.length < 4) {
+      return NextResponse.json({ success: false, error: 'PIN must be at least 4 digits' }, { status: 400 });
+    }
+    if (nextPin && users.some((u) => u.id !== body.id && u.pin && String(u.pin) === nextPin)) {
+      return NextResponse.json({ success: false, error: 'PIN already used by another user' }, { status: 400 });
+    }
     const nextEmail = body.email !== undefined ? String(body.email).trim().toLowerCase() || undefined : users[idx].email;
+    if (nextEmail && users.some((u) => u.id !== body.id && u.email && String(u.email).toLowerCase() === nextEmail)) {
+      return NextResponse.json({ success: false, error: 'Email already used by another user' }, { status: 400 });
+    }
     const nextPw = body.password && String(body.password).trim() ? hashPassword(String(body.password).trim()) : users[idx].passwordHash;
 
     users[idx] = {
@@ -101,6 +115,8 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

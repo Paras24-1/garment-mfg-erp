@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
 import { AUDIT_KEY, AUDIT_FILE, TRASH_KEY, TRASH_FILE, logAudit } from '@/lib/audit';
+import { requireAuth } from '@/lib/session';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const [logs, trash] = await Promise.all([
       readStore<any[]>(AUDIT_KEY, AUDIT_FILE, []),
@@ -15,6 +18,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const action = body.action;

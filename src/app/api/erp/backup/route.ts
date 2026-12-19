@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore, listSupabaseBackupKeys } from '@/lib/storage';
+import { requireAuth } from '@/lib/session';
+import { logAudit } from '@/lib/audit';
 
 const CORE_STORES = [
   { field: 'vendors', key: 'mfg:vendors', file: 'vendors.json', def: [] },
@@ -16,7 +18,9 @@ const CORE_STORES = [
   { field: 'users', key: 'mfg:users', file: 'users.json', def: [] },
 ];
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const rows = await listSupabaseBackupKeys();
     const snapshots = rows.map((r) => ({
@@ -32,6 +36,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = requireAuth(req, { ownerOnly: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     if (body.action === 'create_backup') {
@@ -42,6 +48,7 @@ export async function POST(req: Request) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const backupKey = `backup:manual:${stamp}`;
       await writeStore(backupKey, `backup_${stamp}.json`, snapshot);
+      await logAudit(req, { action: 'CREATE', entity_type: 'backup', entity_id: backupKey, label: `Full Cloud Backup (${stamp})`, details: 'Manual cloud & JSON snapshot' });
       return NextResponse.json({ success: true, backupKey, snapshot });
     }
 
@@ -53,12 +60,14 @@ export async function POST(req: Request) {
         for (const s of CORE_STORES) {
           if (match.data[s.field] !== undefined) await writeStore(s.key, s.file, match.data[s.field]);
         }
+        await logAudit(req, { action: 'RESTORE', entity_type: 'backup', entity_id: String(body.key), label: `Restored ${body.key}`, details: 'Full snapshot restore' });
         return NextResponse.json({ success: true });
       }
       const origKey = String(body.key).split(':').slice(2).join(':');
       const def = CORE_STORES.find((s) => s.key === origKey);
       if (!def) return NextResponse.json({ success: false, error: 'Unknown snapshot store' }, { status: 400 });
       await writeStore(def.key, def.file, match.data);
+      await logAudit(req, { action: 'RESTORE', entity_type: 'backup', entity_id: String(body.key), label: `Restored ${def.field}`, details: 'Daily snapshot restore' });
       return NextResponse.json({ success: true });
     }
 
@@ -68,6 +77,7 @@ export async function POST(req: Request) {
       for (const s of CORE_STORES) {
         if (payload[s.field] !== undefined) await writeStore(s.key, s.file, payload[s.field]);
       }
+      await logAudit(req, { action: 'RESTORE', entity_type: 'backup', entity_id: 'json-upload', label: 'JSON Backup Restore', details: 'Restored from uploaded JSON file' });
       return NextResponse.json({ success: true });
     }
 

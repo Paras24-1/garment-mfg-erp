@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { readStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/session';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const [
       vendors,
@@ -166,10 +169,14 @@ export async function GET() {
       };
     });
 
-    const safeUsers = users.map(({ passwordHash, password, ...u }: any) => ({
-      ...u,
-      hasPassword: Boolean(passwordHash || password),
-    }));
+    const safeUsers =
+      auth.user.role === 'owner'
+        ? users.map(({ passwordHash, password, pin, ...u }: any) => ({
+            ...u,
+            hasPassword: Boolean(passwordHash || password),
+            hasPin: Boolean(pin),
+          }))
+        : [];
 
     return NextResponse.json({
       success: true,

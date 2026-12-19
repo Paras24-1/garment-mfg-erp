@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
+import { requireAuth } from '@/lib/session';
 import { STAGE_DEFINITIONS, StageKey, LotStageEntry } from '@/types/erp';
 
 const LOTS_KEY = 'mfg:lots';
@@ -43,6 +44,8 @@ function computeLotCostsAndShortage(lot: any) {
 }
 
 export async function POST(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const action = body.action;
@@ -340,6 +343,8 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = requireAuth(req, { requireDelete: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const { searchParams } = new URL(req.url);
     const lotNo = searchParams.get('lot_no');

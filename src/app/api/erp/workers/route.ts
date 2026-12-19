@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
+import { requireAuth } from '@/lib/session';
 
 const WORKERS_KEY = 'mfg:workers';
 const WORKERS_FILE = 'workers.json';
@@ -8,6 +9,8 @@ const WPAY_KEY = 'mfg:worker_payments';
 const WPAY_FILE = 'worker_payments.json';
 
 export async function POST(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const action = body.action;
@@ -78,6 +81,8 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = requireAuth(req, { requireDelete: true });
+  if (auth.errorResponse) return auth.errorResponse;
   try {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');

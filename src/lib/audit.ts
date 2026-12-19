@@ -1,4 +1,5 @@
 import { readStore, writeStore } from '@/lib/storage';
+import { getSessionUser } from '@/lib/session';
 
 export const AUDIT_KEY = 'mfg:audit_logs';
 export const AUDIT_FILE = 'audit_logs.json';
@@ -12,6 +13,14 @@ export interface AuditActor {
 }
 
 export function getActorFromReq(req: Request): AuditActor {
+  const session = getSessionUser(req);
+  if (session) {
+    return {
+      id: session.id,
+      name: session.name,
+      role: session.role,
+    };
+  }
   try {
     const raw = req.headers.get('x-erp-user');
     if (raw) {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Trash2, RefreshCw, X } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, X, ShieldCheck, KeyRound, Edit3, Lock, Unlock, Database } from 'lucide-react';
 
 const ALL_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -41,6 +41,76 @@ export default function UsersAuditBackupView({
   const [uCanEdit, setUCanEdit] = useState(true);
   const [uCanDelete, setUCanDelete] = useState(false);
   const [uCanPay, setUCanPay] = useState(true);
+
+  // Edit User Modal
+  const [editUser, setEditUser] = useState<any | null>(null);
+  const [eName, setEName] = useState('');
+  const [eEmail, setEEmail] = useState('');
+  const [ePass, setEPass] = useState('');
+  const [ePin, setEPin] = useState('');
+  const [eRole, setERole] = useState<'owner' | 'manager' | 'staff'>('manager');
+  const [eTabs, setETabs] = useState<string[]>([]);
+  const [eCanEdit, setECanEdit] = useState(true);
+  const [eCanDelete, setECanDelete] = useState(false);
+  const [eCanPay, setECanPay] = useState(true);
+
+  const openEditUser = (u: any) => {
+    setEditUser(u);
+    setEName(u.name || '');
+    setEEmail(u.email || '');
+    setEPass('');
+    setEPin('');
+    setERole(u.role || 'manager');
+    setETabs(Array.isArray(u.allowedSections) && u.allowedSections.length > 0 ? u.allowedSections : ALL_TABS.map((t) => t.id));
+    setECanEdit(Boolean(u.canEdit));
+    setECanDelete(Boolean(u.canDelete));
+    setECanPay(Boolean(u.canPay));
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUser) return;
+    const payload: any = {
+      id: editUser.id,
+      name: eName,
+      email: eEmail,
+      role: eRole,
+      canEdit: eCanEdit,
+      canDelete: eCanDelete,
+      canPay: eCanPay,
+      allowedSections: eRole === 'owner' ? undefined : eTabs,
+    };
+    if (ePass.trim()) payload.password = ePass.trim();
+    if (ePin.trim()) payload.pin = ePin.trim();
+    const res = await fetch('/api/erp/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Updated access for ${json.user.name}`);
+      setEditUser(null);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to update user');
+    }
+  };
+
+  const handleToggleActive = async (u: any) => {
+    const res = await fetch('/api/erp/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: u.id, active: u.active === false }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`${u.name} ${json.user.active === false ? 'disabled' : 'enabled'}`);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed');
+    }
+  };
 
   const loadAudit = async () => {
     setLoadingAudit(true);
@@ -132,6 +202,37 @@ export default function UsersAuditBackupView({
 
   return (
     <div className="space-y-5">
+      {/* Security & Data Protection Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="erp-card p-4 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-900">Signed Session Security</div>
+            <div className="text-[11px] text-slate-500">HTTP-only HMAC cookies + server-enforced RBAC</div>
+          </div>
+        </div>
+        <div className="erp-card p-4 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-900">{users.filter((u) => u.active !== false).length} Active Accounts</div>
+            <div className="text-[11px] text-slate-500">PIN + Email/Password with per-section access</div>
+          </div>
+        </div>
+        <div className="erp-card p-4 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <Database className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-900">Cloud Snapshots &amp; Soft Trash</div>
+            <div className="text-[11px] text-slate-500">1-click JSON export, snapshot restore &amp; audit trail</div>
+          </div>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {([
@@ -164,37 +265,83 @@ export default function UsersAuditBackupView({
             <thead>
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
                 <th className="px-4 py-3 text-left">User</th>
-                <th className="px-4 py-3 text-left">Role</th>
-                <th className="px-4 py-3 text-left">Email / PIN</th>
-                <th className="px-4 py-3 text-left">Access</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                <th className="px-4 py-3 text-left">Role &amp; Status</th>
+                <th className="px-4 py-3 text-left">Credentials</th>
+                <th className="px-4 py-3 text-left">Permissions &amp; Sections</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td className="px-4 py-3 font-bold text-slate-900">{u.name}</td>
-                  <td className="px-4 py-3 uppercase text-[10px] font-bold text-indigo-700">{u.role}</td>
-                  <td className="px-4 py-3 font-mono text-slate-600">{u.email || '—'} · PIN: {u.pin ? '••••' : '—'}</td>
-                  <td className="px-4 py-3 text-[11px] text-slate-600">
-                    {u.role === 'owner' ? 'Full Access' : `${u.canEdit ? 'Edit ' : ''}${u.canDelete ? 'Delete ' : ''}${u.canPay ? 'Pay' : ''}`}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {u.role !== 'owner' && (
+              {users.map((u) => {
+                const isActive = u.active !== false;
+                return (
+                  <tr key={u.id} className={!isActive ? 'opacity-60 bg-slate-50/70' : ''}>
+                    <td className="px-4 py-3 font-bold text-slate-900">{u.name}</td>
+                    <td className="px-4 py-3 space-x-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 uppercase text-[10px] font-bold">{u.role}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                        {isActive ? 'Active' : 'Disabled'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-600">
+                      {u.email || '—'} · PIN: {u.hasPin || u.pin ? '••••' : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-slate-600">
+                      {u.role === 'owner' ? (
+                        <span className="font-bold text-emerald-700">Full Owner Access (All Sections)</span>
+                      ) : (
+                        <div>
+                          <span className="font-semibold">
+                            {[u.canEdit && 'Edit', u.canDelete && 'Delete', u.canPay && 'Pay'].filter(Boolean).join(' · ') || 'View Only'}
+                          </span>
+                          <span className="text-slate-400 ml-1.5">
+                            ({Array.isArray(u.allowedSections) ? `${u.allowedSections.length} sections` : 'All sections'})
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
                       <button
-                        onClick={async () => {
-                          if (!window.confirm(`Move user ${u.name} to Trash?`)) return;
-                          await fetch(`/api/erp/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
-                          await onRefresh();
-                        }}
-                        className="p-1.5 text-rose-600"
+                        onClick={() => openEditUser(u)}
+                        title="Edit Access & Credentials"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-50 text-slate-700 font-bold"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-3 h-3" /> Edit
                       </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                      {u.role !== 'owner' && (
+                        <>
+                          <button
+                            onClick={() => handleToggleActive(u)}
+                            title={isActive ? 'Disable User' : 'Enable User'}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${
+                              isActive ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            }`}
+                          >
+                            {isActive ? <><Lock className="w-3 h-3" /> Disable</> : <><Unlock className="w-3 h-3" /> Enable</>}
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (!window.confirm(`Move user ${u.name} to Trash?`)) return;
+                              const res = await fetch(`/api/erp/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+                              const json = await res.json();
+                              if (json.success) {
+                                onToast(`Moved ${u.name} to Trash`);
+                                await onRefresh();
+                              } else {
+                                onToast(json.error || 'Delete failed');
+                              }
+                            }}
+                            title="Delete User"
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -339,6 +486,58 @@ export default function UsersAuditBackupView({
               </tbody>
             </table>
           )}
+        </div>
+      )}
+
+      {/* EDIT USER MODAL */}
+      {editUser && (
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Edit Access — {editUser.name}</span>
+              <button onClick={() => setEditUser(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleUpdateUser} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <input required value={eName} onChange={(e) => setEName(e.target.value)} placeholder="Name *" className="px-3 py-2 rounded-xl border" />
+                <input value={ePin} onChange={(e) => setEPin(e.target.value)} placeholder="New PIN (leave blank to keep)" className="px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input type="email" value={eEmail} onChange={(e) => setEEmail(e.target.value)} placeholder="Email (optional)" className="px-3 py-2 rounded-xl border" />
+                <input type="password" value={ePass} onChange={(e) => setEPass(e.target.value)} placeholder="New Password (optional)" className="px-3 py-2 rounded-xl border" />
+              </div>
+              <select value={eRole} onChange={(e) => setERole(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                <option value="manager">Manager</option>
+                <option value="staff">Staff</option>
+                <option value="owner">Owner</option>
+              </select>
+              {eRole !== 'owner' && (
+                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                  <div className="flex gap-4 font-semibold">
+                    <label className="flex items-center gap-1.5"><input type="checkbox" checked={eCanEdit} onChange={(e) => setECanEdit(e.target.checked)} /> Edit</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" checked={eCanDelete} onChange={(e) => setECanDelete(e.target.checked)} /> Delete</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" checked={eCanPay} onChange={(e) => setECanPay(e.target.checked)} /> Pay</label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    {ALL_TABS.map((t) => (
+                      <label key={t.id} className="flex items-center gap-1.5 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={eTabs.includes(t.id)}
+                          onChange={(e) => setETabs((p) => (e.target.checked ? [...p, t.id] : p.filter((x) => x !== t.id)))}
+                        />
+                        {t.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setEditUser(null)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Save Changes</button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

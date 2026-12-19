@@ -45,6 +45,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
 
+    // Verify & refresh server-side signed session cookie
+    fetch('/api/erp/auth', { cache: 'no-store' })
+      .then(async (res) => {
+        if (res.status === 401) {
+          setUser(null);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {}
+          return;
+        }
+        const json = await res.json();
+        if (json?.success && json.user) {
+          setUser(json.user);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
     if (typeof window === 'undefined') return;
     const origFetch = window.fetch.bind(window);
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -121,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
+    fetch('/api/erp/auth', { method: 'DELETE' }).catch(() => {});
   };
 
   const role = user?.role || null;
