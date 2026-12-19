@@ -16,6 +16,7 @@ const CORE_STORES = [
   { field: 'sales', key: 'mfg:sales', file: 'sales.json', def: [] },
   { field: 'customer_payments', key: 'mfg:customer_payments', file: 'customer_payments.json', def: [] },
   { field: 'users', key: 'mfg:users', file: 'users.json', def: [] },
+  { field: 'warehouse_entries', key: 'mfg:warehouse_entries', file: 'warehouse_entries.json', def: [] },
 ];
 
 export async function GET(req: Request) {

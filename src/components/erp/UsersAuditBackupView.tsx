@@ -4,14 +4,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, RefreshCw, X, ShieldCheck, KeyRound, Edit3, Lock, Unlock, Database } from 'lucide-react';
 
 const ALL_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'purchases', label: 'Purchases (Fabric & Trims)' },
-  { id: 'lots', label: 'Production Lots (8 Stages)' },
-  { id: 'articles', label: 'Articles & Barcodes' },
-  { id: 'workers', label: 'Worker Accounts' },
+  { id: 'overview', label: 'Command Center' },
+  { id: 'purchases', label: 'Fabric & Raw Materials' },
+  { id: 'lots', label: 'Production Lots' },
+  { id: 'stageboard', label: 'Stage Board' },
+  { id: 'warehouse', label: 'Warehouse Stock' },
+  { id: 'articles', label: 'Product Master' },
+  { id: 'workers', label: 'Stage Worker Accounts' },
   { id: 'sales', label: 'Barcode POS' },
   { id: 'invoices', label: 'Sales Invoices' },
   { id: 'customers', label: 'Customer Accounts' },
+  { id: 'daybook', label: 'Day Book' },
 ];
 
 export default function UsersAuditBackupView({

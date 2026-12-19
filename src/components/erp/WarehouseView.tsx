@@ -1,0 +1,306 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight } from 'lucide-react';
+
+export default function WarehouseView({
+  articles,
+  warehouseEntries,
+  canDelete,
+  onRefresh,
+  onToast,
+}: {
+  articles: any[];
+  warehouseEntries: any[];
+  canDelete: boolean;
+  onRefresh: () => Promise<void>;
+  onToast: (msg: string) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [articleId, setArticleId] = useState(articles[0]?.id || '');
+  const [qty, setQty] = useState('');
+  const [entryType, setEntryType] = useState<'direct_in' | 'opening' | 'adjustment'>('direct_in');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState('');
+
+  const totalReadyPcs = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0), 0);
+  const totalValue = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0) * (Number(a.wholesale_rate) || 0), 0);
+  const totalDirectAdded = warehouseEntries.reduce((s, e) => s + (Number(e.qty) || 0), 0);
+  const outOfStockCount = articles.filter((a) => (Number(a.ready_stock) || 0) <= 0).length;
+
+  const filteredArticles = articles.filter((a) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      String(a.code).toLowerCase().includes(q) ||
+      String(a.name).toLowerCase().includes(q) ||
+      String(a.barcode).toLowerCase().includes(q)
+    );
+  });
+
+  const handleAddDirectStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const aid = articleId || articles[0]?.id;
+    if (!aid) {
+      onToast('Create a product in Product Master first');
+      return;
+    }
+    const res = await fetch('/api/erp/warehouse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        article_id: aid,
+        qty: Number(qty) || 0,
+        entry_type: entryType,
+        date,
+        notes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Added +${json.entry.qty} pcs direct ready stock for ${json.entry.article_code}`);
+      setShowModal(false);
+      setQty('');
+      setNotes('');
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to add ready stock');
+    }
+  };
+
+  const handleDeleteEntry = async (id: string, label: string) => {
+    if (!canDelete) return;
+    if (!window.confirm(`Move ${label} to Trash?`)) return;
+    const res = await fetch(`/api/erp/warehouse?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Moved ${label} to Trash`);
+      await onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header & CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+            <Warehouse className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-black text-slate-900">Warehouse &amp; Ready Stock</h2>
+            <p className="text-[11px] text-slate-500">Live finished inventory from Production Lots + Direct Ready Stock entries</p>
+          </div>
+        </div>
+
+        <button
+          onClick={() => {
+            if (!articleId && articles[0]?.id) setArticleId(articles[0].id);
+            setShowModal(true);
+          }}
+          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+        >
+          <Plus className="w-4 h-4" /> Direct Ready Stock Entry
+        </button>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="erp-card p-3.5 sm:p-4">
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Total Ready Stock</div>
+          <div className="text-lg sm:text-2xl font-black text-emerald-600 mt-1">{totalReadyPcs.toLocaleString('en-IN')} pcs</div>
+        </div>
+        <div className="erp-card p-3.5 sm:p-4">
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Stock Value (Wholesale)</div>
+          <div className="text-lg sm:text-2xl font-black text-indigo-600 mt-1">₹{totalValue.toLocaleString('en-IN')}</div>
+        </div>
+        <div className="erp-card p-3.5 sm:p-4">
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Direct Stock Added</div>
+          <div className="text-lg sm:text-2xl font-black text-slate-900 mt-1">+{totalDirectAdded.toLocaleString('en-IN')} pcs</div>
+        </div>
+        <div className="erp-card p-3.5 sm:p-4">
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Out of Stock Products</div>
+          <div className="text-lg sm:text-2xl font-black text-rose-600 mt-1">{outOfStockCount}</div>
+        </div>
+      </div>
+
+      {/* Warehouse Inventory Table */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-4 py-3 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+            <Package className="w-4 h-4 text-indigo-600" /> Product-wise Ready Stock ({filteredArticles.length})
+          </span>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search code, product or barcode..."
+            className="w-full sm:w-64 px-3 py-1.5 rounded-xl border bg-white text-xs"
+          />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-4 py-2.5 text-left">Product Code</th>
+                <th className="px-4 py-2.5 text-left">Name</th>
+                <th className="px-4 py-2.5 text-left">Barcode</th>
+                <th className="px-4 py-2.5 text-right">From Lots</th>
+                <th className="px-4 py-2.5 text-right">Direct Entry</th>
+                <th className="px-4 py-2.5 text-right">Sold</th>
+                <th className="px-4 py-2.5 text-right">Available Ready</th>
+                <th className="px-4 py-2.5 text-right">Stock Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredArticles.map((a) => {
+                const ready = Number(a.ready_stock) || 0;
+                const val = ready * (Number(a.wholesale_rate) || 0);
+                return (
+                  <tr key={a.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{a.code}</td>
+                    <td className="px-4 py-2.5 font-bold text-slate-900">{a.name}</td>
+                    <td className="px-4 py-2.5 font-mono text-slate-500">{a.barcode}</td>
+                    <td className="px-4 py-2.5 text-right">{a.lot_produced_qty ?? a.produced_qty ?? 0}</td>
+                    <td className="px-4 py-2.5 text-right text-emerald-600 font-semibold">+{a.direct_stock_qty || 0}</td>
+                    <td className="px-4 py-2.5 text-right text-slate-600">{a.sold_qty || 0}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <span className={`px-2 py-0.5 rounded-full font-black text-[11px] ${
+                        ready <= 0 ? 'bg-rose-100 text-rose-700' : ready < 25 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
+                      }`}>
+                        {ready} pcs
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-bold">₹{val.toLocaleString('en-IN')}</td>
+                  </tr>
+                );
+              })}
+              {filteredArticles.length === 0 && (
+                <tr><td colSpan={8} className="p-6 text-center text-slate-400">No products found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Direct Ready Stock History */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-4 py-3 border-b bg-slate-50 text-xs font-black text-slate-800 flex items-center gap-1.5">
+          <ArrowUpRight className="w-4 h-4 text-emerald-600" /> Direct Ready Stock Entries ({warehouseEntries.length})
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-4 py-2.5 text-left">Entry ID</th>
+                <th className="px-4 py-2.5 text-left">Date</th>
+                <th className="px-4 py-2.5 text-left">Product</th>
+                <th className="px-4 py-2.5 text-left">Type</th>
+                <th className="px-4 py-2.5 text-right">Qty Added</th>
+                <th className="px-4 py-2.5 text-left">Notes</th>
+                <th className="px-4 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {warehouseEntries.map((we) => (
+                <tr key={we.id}>
+                  <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{we.id}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{we.date}</td>
+                  <td className="px-4 py-2.5 font-bold">{we.article_code} · {we.article_name}</td>
+                  <td className="px-4 py-2.5 uppercase text-[10px] font-bold text-slate-600">{we.entry_type.replace('_', ' ')}</td>
+                  <td className="px-4 py-2.5 text-right font-black text-emerald-600">+{we.qty} pcs</td>
+                  <td className="px-4 py-2.5 text-slate-500">{we.notes || '—'}</td>
+                  <td className="px-4 py-2.5 text-right">
+                    {canDelete && (
+                      <button
+                        onClick={() => handleDeleteEntry(we.id, `${we.article_code} (+${we.qty})`)}
+                        className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {warehouseEntries.length === 0 && (
+                <tr><td colSpan={7} className="p-6 text-center text-slate-400">No direct ready stock entries yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Direct Ready Stock Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Direct Ready Stock Entry</span>
+              <button onClick={() => setShowModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleAddDirectStock} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Select Product *</label>
+                <select
+                  required
+                  value={articleId}
+                  onChange={(e) => setArticleId(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                >
+                  {articles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} — {a.name} (Ready: {a.ready_stock || 0} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Ready Qty (pcs) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={qty}
+                    onChange={(e) => setQty(e.target.value)}
+                    placeholder="e.g. 200"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Entry Type</label>
+                  <select
+                    value={entryType}
+                    onChange={(e) => setEntryType(e.target.value as any)}
+                    className="mt-1 w-full px-3 py-2 rounded-xl border bg-white"
+                  >
+                    <option value="direct_in">Direct Ready Stock</option>
+                    <option value="opening">Opening Stock</option>
+                    <option value="adjustment">Manual Adjustment</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Date</label>
+                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Notes (optional)</label>
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Rack / Godown / Opening batch..."
+                  className="mt-1 w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setShowModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold">Add Ready Stock</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

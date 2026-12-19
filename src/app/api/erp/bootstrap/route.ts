@@ -19,6 +19,7 @@ export async function GET(req: Request) {
       sales,
       customerPayments,
       users,
+      warehouseEntries,
     ] = await Promise.all([
       readStore<any[]>('mfg:vendors', 'vendors.json', []),
       readStore<any[]>('mfg:fabrics', 'fabrics.json', []),
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
       readStore<any[]>('mfg:sales', 'sales.json', []),
       readStore<any[]>('mfg:customer_payments', 'customer_payments.json', []),
       readStore<any[]>('mfg:users', 'users.json', []),
+      readStore<any[]>('mfg:warehouse_entries', 'warehouse_entries.json', []),
     ]);
 
     const fabConsumedMap = new Map<string, number>();
@@ -90,11 +92,21 @@ export async function GET(req: Request) {
       }
     }
 
+    const articleDirectMap = new Map<string, number>();
+    for (const we of warehouseEntries) {
+      const key = we.article_id || we.article_code;
+      articleDirectMap.set(key, (articleDirectMap.get(key) || 0) + (Number(we.qty) || 0));
+    }
+
     const enrichedArticles = articles.map((a) => {
-      const produced = articleProducedMap.get(a.id) || articleProducedMap.get(a.code) || 0;
+      const lotProduced = articleProducedMap.get(a.id) || articleProducedMap.get(a.code) || 0;
+      const directAdded = articleDirectMap.get(a.id) || articleDirectMap.get(a.code) || 0;
+      const produced = lotProduced + directAdded;
       const sold = articleSoldMap.get(a.id) || articleSoldMap.get(a.code) || 0;
       return {
         ...a,
+        lot_produced_qty: lotProduced,
+        direct_stock_qty: directAdded,
         produced_qty: produced,
         sold_qty: sold,
         ready_stock: Math.max(0, produced - sold),
@@ -192,6 +204,7 @@ export async function GET(req: Request) {
       sales: enrichedSales,
       customerPayments,
       users: safeUsers,
+      warehouseEntries,
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

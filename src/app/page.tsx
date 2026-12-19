@@ -10,6 +10,9 @@ import ArticlesBarcodeView from '@/components/erp/ArticlesBarcodeView';
 import WorkersAccountsView from '@/components/erp/WorkersAccountsView';
 import SalesBillingView from '@/components/erp/SalesBillingView';
 import UsersAuditBackupView from '@/components/erp/UsersAuditBackupView';
+import StageBoardView from '@/components/erp/StageBoardView';
+import WarehouseView from '@/components/erp/WarehouseView';
+import DayBookView from '@/components/erp/DayBookView';
 import AiAssistantPanel from '@/components/erp/AiAssistantPanel';
 import {
   Factory,
@@ -32,19 +35,25 @@ import {
   FileText,
   UserCheck,
   Bot,
+  Kanban,
+  Warehouse,
+  BookOpen,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
 const NAV = [
-  { id: 'overview', label: 'Command Center', icon: Gauge, group: 'Operations' },
-  { id: 'purchases', label: 'Fabric & Raw Materials', icon: Layers, group: 'Operations' },
-  { id: 'lots', label: 'Production Lots (8 Stages)', icon: Scissors, group: 'Production' },
-  { id: 'articles', label: 'Articles & Barcodes', icon: QrCode, group: 'Production' },
-  { id: 'workers', label: 'Stage Worker Accounts', icon: Users, group: 'Production' },
-  { id: 'sales', label: 'Barcode POS', icon: ScanLine, group: 'Sales & Control' },
-  { id: 'invoices', label: 'Sales Invoices', icon: FileText, group: 'Sales & Control' },
-  { id: 'customers', label: 'Customer Accounts', icon: UserCheck, group: 'Sales & Control' },
-  { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Sales & Control', ownerOnly: true },
+  { id: 'overview', label: 'Command Center', icon: Gauge, group: 'Manufacturing' },
+  { id: 'purchases', label: 'Fabric & Raw Materials', icon: Layers, group: 'Manufacturing' },
+  { id: 'lots', label: 'Production Lots', icon: Scissors, group: 'Manufacturing' },
+  { id: 'stageboard', label: 'Stage Board', icon: Kanban, group: 'Manufacturing' },
+  { id: 'warehouse', label: 'Warehouse Stock', icon: Warehouse, group: 'Manufacturing' },
+  { id: 'articles', label: 'Product Master', icon: QrCode, group: 'Manufacturing' },
+  { id: 'workers', label: 'Stage Worker Accounts', icon: Users, group: 'Manufacturing' },
+  { id: 'sales', label: 'Barcode POS', icon: ScanLine, group: 'Sales & Accounts' },
+  { id: 'invoices', label: 'Sales Invoices', icon: FileText, group: 'Sales & Accounts' },
+  { id: 'customers', label: 'Customer Accounts', icon: UserCheck, group: 'Sales & Accounts' },
+  { id: 'daybook', label: 'Day Book', icon: BookOpen, group: 'Sales & Accounts' },
+  { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Control & Security', ownerOnly: true },
 ];
 
 function ErpShell() {
@@ -71,6 +80,7 @@ function ErpShell() {
     sales: [],
     customerPayments: [],
     users: [],
+    warehouseEntries: [],
   });
 
   const showToast = (msg: string) => {
@@ -143,9 +153,10 @@ function ErpShell() {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {visibleNav.map((item) => {
+          {visibleNav.map((item, idx) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const showGroupHeader = idx === 0 || visibleNav[idx - 1].group !== item.group;
             const badge =
               item.id === 'lots' && activeLotsCount > 0
                 ? activeLotsCount
@@ -153,30 +164,40 @@ function ErpShell() {
                   ? overduePartiesCount
                   : null;
             return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setMobileOpen(false);
-                }}
-                title={item.label}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
-                  active
-                    ? 'text-white shadow-lg'
-                    : 'text-slate-400 hover:bg-slate-900/90 hover:text-slate-100'
-                }`}
-                style={active ? { background: accentGrad } : undefined}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
-                {!sidebarCollapsed && badge !== null && (
-                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
-                    active ? 'bg-white/20 text-white' : item.id === 'customers' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'
-                  }`}>
-                    {badge}
-                  </span>
+              <React.Fragment key={item.id}>
+                {showGroupHeader && (
+                  <div className={idx > 0 ? 'pt-3 mt-2 border-t border-slate-800/90' : ''}>
+                    {!sidebarCollapsed && (
+                      <div className="px-3 pb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        {item.group}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </button>
+                <button
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileOpen(false);
+                  }}
+                  title={item.label}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                    active
+                      ? 'text-white shadow-lg'
+                      : 'text-slate-400 hover:bg-slate-900/90 hover:text-slate-100'
+                  }`}
+                  style={active ? { background: accentGrad } : undefined}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+                  {!sidebarCollapsed && badge !== null && (
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                      active ? 'bg-white/20 text-white' : item.id === 'customers' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'
+                    }`}>
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              </React.Fragment>
             );
           })}
         </nav>
@@ -321,6 +342,31 @@ function ErpShell() {
                   canDelete={canDelete}
                   onRefresh={fetchData}
                   onToast={showToast}
+                />
+              )}
+              {activeTab === 'stageboard' && (
+                <StageBoardView
+                  lots={data.lots}
+                  onOpenLots={() => setActiveTab('lots')}
+                />
+              )}
+              {activeTab === 'warehouse' && (
+                <WarehouseView
+                  articles={data.articles}
+                  warehouseEntries={data.warehouseEntries || []}
+                  canDelete={canDelete}
+                  onRefresh={fetchData}
+                  onToast={showToast}
+                />
+              )}
+              {activeTab === 'daybook' && (
+                <DayBookView
+                  fabrics={data.fabrics}
+                  materials={data.materials}
+                  vendorPayments={data.vendorPayments}
+                  workerPayments={data.workerPayments}
+                  sales={data.sales}
+                  customerPayments={data.customerPayments}
                 />
               )}
               {activeTab === 'articles' && (
