@@ -26,6 +26,7 @@ export default function SalesBillingView({
   onToast,
   preselectedPayCustomer,
   onClearPreselectedPay,
+  activeMode,
 }: {
   articles: Article[];
   customers: Customer[];
@@ -36,8 +37,9 @@ export default function SalesBillingView({
   onToast: (msg: string) => void;
   preselectedPayCustomer?: Customer | null;
   onClearPreselectedPay?: () => void;
+  activeMode?: 'pos' | 'customers' | 'invoices';
 }) {
-  const [subTab, setSubTab] = useState<'pos' | 'customers' | 'invoices'>('pos');
+  const [subTab, setSubTab] = useState<'pos' | 'customers' | 'invoices'>(activeMode || 'pos');
   const [barcodeInput, setBarcodeInput] = useState('');
   const [showScanner, setShowScanner] = useState(false);
 
@@ -65,9 +67,16 @@ export default function SalesBillingView({
   const [rcpNotes, setRcpNotes] = useState('');
 
   React.useEffect(() => {
+    if (activeMode) {
+      setSubTab(activeMode);
+    }
+  }, [activeMode]);
+
+  React.useEffect(() => {
     if (preselectedPayCustomer) {
       setPayTarget(preselectedPayCustomer);
       setRcpAmt(String(preselectedPayCustomer.balance_due || 0));
+      setSubTab('customers');
     }
   }, [preselectedPayCustomer]);
 
@@ -214,32 +223,42 @@ export default function SalesBillingView({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setSubTab('pos')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-              subTab === 'pos' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
-            }`}
-          >
-            <ScanLine className="w-3.5 h-3.5" /> Barcode Sales Billing
-          </button>
-          <button
-            onClick={() => setSubTab('customers')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-              subTab === 'customers' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" /> Customer Accounts ({customers.length})
-          </button>
-          <button
-            onClick={() => setSubTab('invoices')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-              subTab === 'invoices' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
-            }`}
-          >
-            <ShoppingCart className="w-3.5 h-3.5" /> Sales Invoices ({sales.length})
-          </button>
-        </div>
+        {activeMode ? (
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black flex items-center gap-1.5">
+              {activeMode === 'pos' && <><ScanLine className="w-3.5 h-3.5" /> Barcode Sales Billing</>}
+              {activeMode === 'customers' && <><Users className="w-3.5 h-3.5" /> Customer Accounts ({customers.length})</>}
+              {activeMode === 'invoices' && <><ShoppingCart className="w-3.5 h-3.5" /> Sales Invoices ({sales.length})</>}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setSubTab('pos')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                subTab === 'pos' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
+              }`}
+            >
+              <ScanLine className="w-3.5 h-3.5" /> Barcode Sales Billing
+            </button>
+            <button
+              onClick={() => setSubTab('customers')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                subTab === 'customers' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" /> Customer Accounts ({customers.length})
+            </button>
+            <button
+              onClick={() => setSubTab('invoices')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                subTab === 'invoices' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
+              }`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5" /> Sales Invoices ({sales.length})
+            </button>
+          </div>
+        )}
 
         <button
           onClick={() => setShowCustModal(true)}

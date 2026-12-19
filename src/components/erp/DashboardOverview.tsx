@@ -80,7 +80,7 @@ export default function DashboardOverview({
       valCls: 'text-emerald-600',
     },
     {
-      tab: 'sales',
+      tab: 'customers',
       label: 'Customer Receivables',
       value: `₹${totalReceivable.toLocaleString('en-IN')}`,
       sub: `${overdueCustomers.length} party payment(s) pending`,
@@ -141,8 +141,8 @@ export default function DashboardOverview({
               <div className="text-[11px] text-rose-700">Flagged receivables from direct sales invoices</div>
             </div>
           </div>
-          <button onClick={() => onNavigate('sales')} className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
-            Open Billing <ArrowRight className="w-3.5 h-3.5" />
+          <button onClick={() => onNavigate('customers')} className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
+            Open Accounts <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
         {overdueCustomers.length === 0 ? (

@@ -28,6 +28,8 @@ import {
   Sparkles,
   Plus,
   ScanLine,
+  FileText,
+  UserCheck,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -37,7 +39,9 @@ const NAV = [
   { id: 'lots', label: 'Production Lots (8 Stages)', icon: Scissors, group: 'Production' },
   { id: 'articles', label: 'Articles & Barcodes', icon: QrCode, group: 'Production' },
   { id: 'workers', label: 'Stage Worker Accounts', icon: Users, group: 'Production' },
-  { id: 'sales', label: 'Barcode POS & Parties', icon: ShoppingCart, group: 'Sales & Control' },
+  { id: 'sales', label: 'Barcode POS', icon: ScanLine, group: 'Sales & Control' },
+  { id: 'invoices', label: 'Sales Invoices', icon: FileText, group: 'Sales & Control' },
+  { id: 'customers', label: 'Customer Accounts', icon: UserCheck, group: 'Sales & Control' },
   { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Sales & Control', ownerOnly: true },
 ];
 
@@ -88,7 +92,9 @@ function ErpShell() {
   const visibleNav = NAV.filter((item) => {
     if (item.ownerOnly) return role === 'owner';
     if (role !== 'owner' && Array.isArray(user?.allowedSections) && user.allowedSections.length > 0) {
-      return user.allowedSections.includes(item.id);
+      if (user.allowedSections.includes(item.id)) return true;
+      if ((item.id === 'invoices' || item.id === 'customers') && user.allowedSections.includes('sales')) return true;
+      return false;
     }
     return true;
   });
@@ -140,7 +146,7 @@ function ErpShell() {
             const badge =
               item.id === 'lots' && activeLotsCount > 0
                 ? activeLotsCount
-                : item.id === 'sales' && overduePartiesCount > 0
+                : item.id === 'customers' && overduePartiesCount > 0
                   ? overduePartiesCount
                   : null;
             return (
@@ -162,7 +168,7 @@ function ErpShell() {
                 {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
                 {!sidebarCollapsed && badge !== null && (
                   <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
-                    active ? 'bg-white/20 text-white' : item.id === 'sales' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'
+                    active ? 'bg-white/20 text-white' : item.id === 'customers' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'
                   }`}>
                     {badge}
                   </span>
@@ -280,7 +286,7 @@ function ErpShell() {
                   onNavigate={(tab) => setActiveTab(tab)}
                   onQuickReceivePayment={(cust) => {
                     setPayCust(cust);
-                    setActiveTab('sales');
+                    setActiveTab('customers');
                   }}
                 />
               )}
@@ -326,7 +332,7 @@ function ErpShell() {
                   onToast={showToast}
                 />
               )}
-              {activeTab === 'sales' && (
+              {(activeTab === 'sales' || activeTab === 'invoices' || activeTab === 'customers') && (
                 <SalesBillingView
                   articles={data.articles}
                   customers={data.customers}
@@ -337,6 +343,7 @@ function ErpShell() {
                   onToast={showToast}
                   preselectedPayCustomer={payCust}
                   onClearPreselectedPay={() => setPayCust(null)}
+                  activeMode={activeTab === 'invoices' ? 'invoices' : activeTab === 'customers' ? 'customers' : 'pos'}
                 />
               )}
               {activeTab === 'users' && role === 'owner' && (

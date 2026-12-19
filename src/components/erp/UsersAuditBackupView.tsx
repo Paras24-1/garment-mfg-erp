@@ -9,7 +9,9 @@ const ALL_TABS = [
   { id: 'lots', label: 'Production Lots (8 Stages)' },
   { id: 'articles', label: 'Articles & Barcodes' },
   { id: 'workers', label: 'Worker Accounts' },
-  { id: 'sales', label: 'Barcode Sales & Customers' },
+  { id: 'sales', label: 'Barcode POS' },
+  { id: 'invoices', label: 'Sales Invoices' },
+  { id: 'customers', label: 'Customer Accounts' },
 ];
 
 export default function UsersAuditBackupView({
