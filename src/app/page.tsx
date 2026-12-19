@@ -157,7 +157,7 @@ function ErpShell() {
             </div>
             {!sidebarCollapsed && (
               <div>
-                <div className="text-sm font-black text-white leading-none tracking-tight">Vasan ERP</div>
+                <div className="text-sm font-black text-white leading-none tracking-tight">Vasan Knitwear</div>
                 <div className="text-[10px] text-emerald-400 font-semibold mt-1 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live Cloud Sync
                 </div>

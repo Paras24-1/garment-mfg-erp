@@ -3,8 +3,8 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 
 export const metadata: Metadata = {
-  title: 'Factory Operations & Accounts ERP',
-  description: 'Garment Manufacturing, Raw Material, 8-Stage Production, Barcode Sales & Accounting ERP',
+  title: 'Vasan Knitwear — Factory Operations & Accounts ERP',
+  description: 'Vasan Knitwear Garment Manufacturing, Raw Material, 8-Stage Production, Barcode Sales & Accounting ERP',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
