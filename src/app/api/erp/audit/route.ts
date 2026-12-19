@@ -18,11 +18,36 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = requireAuth(req, { ownerOnly: true });
-  if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
     const action = body.action;
+
+    if (action === 'undo_last') {
+      const auth = requireAuth(req, { requireDelete: true });
+      if (auth.errorResponse) return auth.errorResponse;
+      const trash = await readStore<any[]>(TRASH_KEY, TRASH_FILE, []);
+      if (trash.length === 0) return NextResponse.json({ success: false, error: 'Nothing to undo' }, { status: 404 });
+      const item = trash[0];
+      const existing = await readStore<any[]>(item.store_key, item.store_file, []);
+      const dup = existing.some((x) => (x.id && item.data?.id && x.id === item.data.id) || (item.entity_type === 'lot' && x.lot_no === item.data?.lot_no));
+      if (!dup) {
+        existing.unshift(item.data);
+        await writeStore(item.store_key, item.store_file, existing);
+      }
+      trash.splice(0, 1);
+      await writeStore(TRASH_KEY, TRASH_FILE, trash);
+      await logAudit(req, {
+        action: 'RESTORE',
+        entity_type: item.entity_type,
+        entity_id: item.entity_id,
+        label: item.label,
+        details: 'Undo last delete',
+      });
+      return NextResponse.json({ success: true, label: item.label });
+    }
+
+    const auth = requireAuth(req, { ownerOnly: true });
+    if (auth.errorResponse) return auth.errorResponse;
 
     if (action === 'restore_trash') {
       const trashId = String(body.trash_id || '');

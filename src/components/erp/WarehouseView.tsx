@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight } from 'lucide-react';
+import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download } from 'lucide-react';
+import { downloadCsv } from '@/lib/exportCsv';
 
 export default function WarehouseView({
   articles,
@@ -94,15 +95,29 @@ export default function WarehouseView({
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            if (!articleId && articles[0]?.id) setArticleId(articles[0].id);
-            setShowModal(true);
-          }}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
-        >
-          <Plus className="w-4 h-4" /> Direct Ready Stock Entry
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() =>
+              downloadCsv(
+                `warehouse-stock-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Product Code', 'Name', 'Barcode', 'From Lots', 'Direct Entry', 'Sold', 'Ready Stock', 'Wholesale Value'],
+                filteredArticles.map((a) => [a.code, a.name, a.barcode, a.lot_produced_qty ?? a.produced_qty ?? 0, a.direct_stock_qty || 0, a.sold_qty || 0, a.ready_stock || 0, (a.ready_stock || 0) * (a.wholesale_rate || 0)])
+              )
+            }
+            className="px-3.5 py-2.5 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
+          </button>
+          <button
+            onClick={() => {
+              if (!articleId && articles[0]?.id) setArticleId(articles[0].id);
+              setShowModal(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> Direct Ready Stock Entry
+          </button>
+        </div>
       </div>
 
       {/* Summary Cards */}

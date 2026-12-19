@@ -15,6 +15,7 @@ const ALL_TABS = [
   { id: 'invoices', label: 'Sales Invoices' },
   { id: 'customers', label: 'Customer Accounts' },
   { id: 'daybook', label: 'Day Book' },
+  { id: 'analytics', label: 'Analytics' },
 ];
 
 export default function UsersAuditBackupView({

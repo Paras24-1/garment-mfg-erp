@@ -11,6 +11,8 @@ const MATERIALS_KEY = 'mfg:materials';
 const MATERIALS_FILE = 'materials.json';
 const VPAY_KEY = 'mfg:vendor_payments';
 const VPAY_FILE = 'vendor_payments.json';
+const FGR_KEY = 'mfg:fabric_gr';
+const FGR_FILE = 'fabric_gr.json';
 
 function computeDueDate(dateStr: string, creditDays: number) {
   const d = new Date(dateStr || new Date().toISOString().slice(0, 10));
@@ -214,6 +216,44 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, payment });
     }
 
+    if (action === 'add_fabric_gr') {
+      const [fabrics, grList] = await Promise.all([
+        readStore<any[]>(FABRICS_KEY, FABRICS_FILE, []),
+        readStore<any[]>(FGR_KEY, FGR_FILE, []),
+      ]);
+      const fabric = fabrics.find((f) => f.id === body.fabric_id);
+      if (!fabric) return NextResponse.json({ success: false, error: 'Fabric batch not found' }, { status: 404 });
+      const qty = Number(body.qty) || 0;
+      if (qty <= 0) return NextResponse.json({ success: false, error: 'GR qty must be > 0' }, { status: 400 });
+
+      const rate = Number(body.rate ?? fabric.rate) || 0;
+      const nextNo = grList.reduce((m, g) => Math.max(m, Number(g.serial_no) || 0), 0) + 1;
+      const gr = {
+        id: `FGR-${String(nextNo).padStart(3, '0')}`,
+        serial_no: nextNo,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        fabric_id: fabric.id,
+        fabric_name: fabric.fabric_name,
+        vendor_id: fabric.vendor_id,
+        vendor_name: fabric.vendor_name,
+        unit: fabric.unit || 'mtr',
+        qty,
+        rate,
+        amount: Number((qty * rate).toFixed(2)),
+        notes: String(body.notes || 'Fabric goods return').trim(),
+      };
+      grList.unshift(gr);
+      await writeStore(FGR_KEY, FGR_FILE, grList);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'fabric_gr',
+        entity_id: gr.id,
+        label: `${gr.id} · ${fabric.fabric_name} (-${qty} ${gr.unit})`,
+        details: `Returned to ${fabric.vendor_name} · ₹${gr.amount}`,
+      });
+      return NextResponse.json({ success: true, gr });
+    }
+
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -234,6 +274,7 @@ export async function DELETE(req: Request) {
       material: { key: MATERIALS_KEY, file: MATERIALS_FILE, entity: 'material', labelFn: (x) => `${x.id} · ${x.item_name}` },
       vendor: { key: VENDORS_KEY, file: VENDORS_FILE, entity: 'vendor', labelFn: (x) => `${x.id} · ${x.name}` },
       vendor_payment: { key: VPAY_KEY, file: VPAY_FILE, entity: 'vendor_payment', labelFn: (x) => `${x.id} · ₹${x.amount} → ${x.vendor_name}` },
+      fabric_gr: { key: FGR_KEY, file: FGR_FILE, entity: 'fabric_gr', labelFn: (x) => `${x.id} · ${x.fabric_name} (${x.qty} ${x.unit})` },
     };
 
     const cfg = map[String(type || '')];

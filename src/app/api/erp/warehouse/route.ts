@@ -22,8 +22,10 @@ export async function POST(req: Request) {
     }
 
     const entries = await readStore<any[]>(KEY, FILE, []);
+    const nextNo = entries.reduce((m, e) => Math.max(m, Number(e.serial_no) || 0), 0) + 1;
     const entry = {
-      id: `WH-${Date.now().toString().slice(-6)}`,
+      id: `WH-${String(nextNo).padStart(3, '0')}`,
+      serial_no: nextNo,
       date: String(body.date || new Date().toISOString().slice(0, 10)),
       article_id: article.id,
       article_code: article.code,

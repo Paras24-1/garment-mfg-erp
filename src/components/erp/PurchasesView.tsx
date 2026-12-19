@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Trash2, CheckCircle2, Truck, Layers, Box, Users, IndianRupee, X } from 'lucide-react';
+import { Plus, Trash2, CheckCircle2, Truck, Layers, Box, Users, IndianRupee, X, RotateCcw, Download } from 'lucide-react';
 import { FabricPurchase, MaterialPurchase, RAW_MATERIAL_CATEGORIES, Vendor } from '@/types/erp';
+import { downloadCsv } from '@/lib/exportCsv';
 
 export default function PurchasesView({
   vendors,
   fabrics,
   materials,
   vendorPayments,
+  fabricGr = [],
   canDelete,
   canPay,
   onRefresh,
@@ -18,6 +20,7 @@ export default function PurchasesView({
   fabrics: FabricPurchase[];
   materials: MaterialPurchase[];
   vendorPayments: any[];
+  fabricGr?: any[];
   canDelete: boolean;
   canPay: boolean;
   onRefresh: () => Promise<void>;
@@ -61,6 +64,60 @@ export default function PurchasesView({
   const [payAmt, setPayAmt] = useState('');
   const [payMode, setPayMode] = useState('Bank Transfer');
   const [payNotes, setPayNotes] = useState('');
+
+  // Fabric GR (Goods Return) Modal
+  const [grTarget, setGrTarget] = useState<FabricPurchase | null>(null);
+  const [grQty, setGrQty] = useState('');
+  const [grNotes, setGrNotes] = useState('');
+
+  const handleSaveFabricGr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grTarget) return;
+    const res = await fetch('/api/erp/purchases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add_fabric_gr',
+        fabric_id: grTarget.id,
+        qty: Number(grQty) || 0,
+        rate: grTarget.rate,
+        notes: grNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Recorded Fabric GR ${json.gr.id} (-${json.gr.qty} ${json.gr.unit})`);
+      setGrTarget(null);
+      setGrQty('');
+      setGrNotes('');
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to record GR');
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (subTab === 'fabric') {
+      downloadCsv(
+        `fabric-purchases-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['ID', 'Date', 'Bill No', 'Vendor', 'Fabric', 'GSM', 'Color', 'Purchased', 'Remaining', 'Unit', 'Rate', 'Total Bill', 'Status'],
+        fabrics.map((f) => [f.id, f.date, f.bill_no, f.vendor_name, f.fabric_name, f.gsm, f.color, f.qty, f.remaining_qty, f.unit, f.rate, f.total_amount, f.status])
+      );
+    } else if (subTab === 'material') {
+      downloadCsv(
+        `raw-materials-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['ID', 'Date', 'Bill No', 'Vendor', 'Category', 'Item', 'Purchased', 'Remaining', 'Unit', 'Rate', 'Total Bill'],
+        materials.map((m) => [m.id, m.date, m.bill_no, m.vendor_name, m.category, m.item_name, m.qty, m.remaining_qty, m.unit, m.rate, m.total_amount])
+      );
+    } else {
+      downloadCsv(
+        `vendors-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['ID', 'Vendor', 'Type', 'Phone', 'City', 'Total Billed', 'Total Paid', 'Balance Due'],
+        vendors.map((v) => [v.id, v.name, v.type, v.phone, v.city, v.total_billed || 0, v.total_paid || 0, v.balance_due || 0])
+      );
+    }
+    onToast('CSV exported!');
+  };
 
   const handleSaveVendor = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,6 +290,12 @@ export default function PurchasesView({
 
         <div className="flex flex-wrap gap-2">
           <button
+            onClick={handleExportCsv}
+            className="px-3.5 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
+          </button>
+          <button
             onClick={() => setShowVendorModal(true)}
             className="px-3.5 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1"
           >
@@ -315,6 +378,15 @@ export default function PurchasesView({
                           Mark Received
                         </button>
                       )}
+                      {f.status === 'in_stock' && f.remaining_qty > 0 && (
+                        <button
+                          onClick={() => { setGrTarget(f); setGrQty(String(f.remaining_qty)); setGrNotes(''); }}
+                          className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-bold inline-flex items-center gap-1"
+                          title="Return fabric to vendor (GR)"
+                        >
+                          <RotateCcw className="w-3 h-3" /> GR
+                        </button>
+                      )}
                       {canDelete && (
                         <button onClick={() => handleDelete('fabric', f.id, f.fabric_name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
                           <Trash2 className="w-3.5 h-3.5" />
@@ -329,6 +401,33 @@ export default function PurchasesView({
               </tbody>
             </table>
           </div>
+          {fabricGr.length > 0 && (
+            <div className="border-t bg-amber-50/40 p-4 space-y-2">
+              <div className="text-xs font-black text-amber-900">Fabric Goods Return (GR) History ({fabricGr.length})</div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-amber-200/60">
+                    {fabricGr.map((g) => (
+                      <tr key={g.id}>
+                        <td className="py-2 pr-3 font-mono font-bold text-amber-800">{g.id}</td>
+                        <td className="py-2 pr-3 text-slate-500">{g.date}</td>
+                        <td className="py-2 pr-3 font-bold">{g.fabric_name} → {g.vendor_name}</td>
+                        <td className="py-2 pr-3 font-black text-rose-600">-{g.qty} {g.unit}</td>
+                        <td className="py-2 pr-3 text-right font-bold">₹{Number(g.amount).toLocaleString('en-IN')}</td>
+                        <td className="py-2 text-right">
+                          {canDelete && (
+                            <button onClick={() => handleDelete('fabric_gr' as any, g.id, g.id)} className="p-1 text-rose-600">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -379,6 +478,33 @@ export default function PurchasesView({
               </tbody>
             </table>
           </div>
+          {fabricGr.length > 0 && (
+            <div className="border-t bg-amber-50/40 p-4 space-y-2">
+              <div className="text-xs font-black text-amber-900">Fabric Goods Return (GR) History ({fabricGr.length})</div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-amber-200/60">
+                    {fabricGr.map((g) => (
+                      <tr key={g.id}>
+                        <td className="py-2 pr-3 font-mono font-bold text-amber-800">{g.id}</td>
+                        <td className="py-2 pr-3 text-slate-500">{g.date}</td>
+                        <td className="py-2 pr-3 font-bold">{g.fabric_name} → {g.vendor_name}</td>
+                        <td className="py-2 pr-3 font-black text-rose-600">-{g.qty} {g.unit}</td>
+                        <td className="py-2 pr-3 text-right font-bold">₹{Number(g.amount).toLocaleString('en-IN')}</td>
+                        <td className="py-2 text-right">
+                          {canDelete && (
+                            <button onClick={() => handleDelete('fabric_gr' as any, g.id, g.id)} className="p-1 text-rose-600">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -764,6 +890,46 @@ export default function PurchasesView({
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setPayVendorTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold">Record Payment</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FABRIC GR MODAL */}
+      {grTarget && (
+        <div className="fixed inset-0 z-[225] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Fabric Goods Return (GR) — {grTarget.fabric_name}</span>
+              <button onClick={() => setGrTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveFabricGr} className="p-5 space-y-3 text-xs">
+              <div className="text-[11px] text-slate-500">
+                Vendor: <b>{grTarget.vendor_name}</b> · Available: <b>{grTarget.remaining_qty} {grTarget.unit}</b> @ ₹{grTarget.rate}
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Return Qty ({grTarget.unit}) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  min={0.01}
+                  max={grTarget.remaining_qty}
+                  value={grQty}
+                  onChange={(e) => setGrQty(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border font-black text-base"
+                />
+              </div>
+              <input
+                value={grNotes}
+                onChange={(e) => setGrNotes(e.target.value)}
+                placeholder="Reason (e.g. shade mismatch, damage)"
+                className="w-full px-3 py-2 rounded-xl border"
+              />
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setGrTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2 rounded-xl bg-amber-600 text-white font-bold">Record GR</button>
               </div>
             </form>
           </div>

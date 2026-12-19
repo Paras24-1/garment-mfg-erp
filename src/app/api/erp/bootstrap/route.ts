@@ -20,6 +20,8 @@ export async function GET(req: Request) {
       customerPayments,
       users,
       warehouseEntries,
+      fabricGr,
+      salesReturns,
     ] = await Promise.all([
       readStore<any[]>('mfg:vendors', 'vendors.json', []),
       readStore<any[]>('mfg:fabrics', 'fabrics.json', []),
@@ -34,6 +36,8 @@ export async function GET(req: Request) {
       readStore<any[]>('mfg:customer_payments', 'customer_payments.json', []),
       readStore<any[]>('mfg:users', 'users.json', []),
       readStore<any[]>('mfg:warehouse_entries', 'warehouse_entries.json', []),
+      readStore<any[]>('mfg:fabric_gr', 'fabric_gr.json', []),
+      readStore<any[]>('mfg:sales_returns', 'sales_returns.json', []),
     ]);
 
     const fabConsumedMap = new Map<string, number>();
@@ -64,13 +68,20 @@ export async function GET(req: Request) {
       }
     }
 
+    const fabGrQtyMap = new Map<string, number>();
+    for (const g of fabricGr) {
+      fabGrQtyMap.set(g.fabric_id, (fabGrQtyMap.get(g.fabric_id) || 0) + (Number(g.qty) || 0));
+    }
+
     const enrichedFabrics = fabrics.map((f) => {
       const consumed = fabConsumedMap.get(f.id) || 0;
+      const grQty = fabGrQtyMap.get(f.id) || 0;
       const qty = Number(f.qty) || 0;
       return {
         ...f,
         consumed_qty: Number(consumed.toFixed(2)),
-        remaining_qty: Math.max(0, Number((qty - consumed).toFixed(2))),
+        gr_qty: Number(grQty.toFixed(2)),
+        remaining_qty: Math.max(0, Number((qty - consumed - grQty).toFixed(2))),
       };
     });
 
@@ -98,16 +109,27 @@ export async function GET(req: Request) {
       articleDirectMap.set(key, (articleDirectMap.get(key) || 0) + (Number(we.qty) || 0));
     }
 
+    const articleReturnedMap = new Map<string, number>();
+    for (const sr of salesReturns) {
+      for (const it of sr.items || []) {
+        const key = it.article_id || it.article_code;
+        articleReturnedMap.set(key, (articleReturnedMap.get(key) || 0) + (Number(it.qty) || 0));
+      }
+    }
+
     const enrichedArticles = articles.map((a) => {
       const lotProduced = articleProducedMap.get(a.id) || articleProducedMap.get(a.code) || 0;
       const directAdded = articleDirectMap.get(a.id) || articleDirectMap.get(a.code) || 0;
       const produced = lotProduced + directAdded;
-      const sold = articleSoldMap.get(a.id) || articleSoldMap.get(a.code) || 0;
+      const grossSold = articleSoldMap.get(a.id) || articleSoldMap.get(a.code) || 0;
+      const returned = articleReturnedMap.get(a.id) || articleReturnedMap.get(a.code) || 0;
+      const sold = Math.max(0, grossSold - returned);
       return {
         ...a,
         lot_produced_qty: lotProduced,
         direct_stock_qty: directAdded,
         produced_qty: produced,
+        returned_qty: returned,
         sold_qty: sold,
         ready_stock: Math.max(0, produced - sold),
       };
@@ -116,7 +138,8 @@ export async function GET(req: Request) {
     const enrichedVendors = vendors.map((v) => {
       const fabBilled = fabrics.filter((f) => f.vendor_id === v.id).reduce((s, f) => s + (Number(f.total_amount) || 0), 0);
       const matBilled = materials.filter((m) => m.vendor_id === v.id).reduce((s, m) => s + (Number(m.total_amount) || 0), 0);
-      const totalBilled = fabBilled + matBilled;
+      const fabGrAmt = fabricGr.filter((g) => g.vendor_id === v.id).reduce((s, g) => s + (Number(g.amount) || 0), 0);
+      const totalBilled = Math.max(0, fabBilled + matBilled - fabGrAmt);
       const totalPaid = vendorPayments.filter((p) => p.vendor_id === v.id).reduce((s, p) => s + (Number(p.amount) || 0), 0);
       return {
         ...v,
@@ -161,7 +184,11 @@ export async function GET(req: Request) {
 
     const enrichedCustomers = customers.map((c) => {
       const custSales = enrichedSales.filter((s) => s.customer_id === c.id);
-      const totalSales = custSales.reduce((s, i) => s + (Number(i.net_amount) || 0), 0);
+      const grossSales = custSales.reduce((s, i) => s + (Number(i.net_amount) || 0), 0);
+      const custReturns = salesReturns
+        .filter((sr) => sr.customer_id === c.id)
+        .reduce((s, sr) => s + (Number(sr.total_amount) || 0), 0);
+      const totalSales = Math.max(0, grossSales - custReturns);
       const totalDirectPaid = custSales.reduce((s, i) => s + (Number(i.paid_amount) || 0), 0);
       const unlinkedReceipts = customerPayments
         .filter((cp) => cp.customer_id === c.id && !cp.invoice_id)
@@ -190,21 +217,25 @@ export async function GET(req: Request) {
           }))
         : [];
 
+    const bySerialDesc = (a: any, b: any) => (Number(b.serial_no) || Number(b.lot_no) || 0) - (Number(a.serial_no) || Number(a.lot_no) || 0);
+
     return NextResponse.json({
       success: true,
-      vendors: enrichedVendors,
-      fabrics: enrichedFabrics,
-      materials: enrichedMaterials,
-      articles: enrichedArticles,
-      workers: enrichedWorkers,
-      lots,
-      vendorPayments,
-      workerPayments,
-      customers: enrichedCustomers,
-      sales: enrichedSales,
-      customerPayments,
+      vendors: [...enrichedVendors].sort(bySerialDesc),
+      fabrics: [...enrichedFabrics].sort(bySerialDesc),
+      materials: [...enrichedMaterials].sort(bySerialDesc),
+      articles: [...enrichedArticles].sort(bySerialDesc),
+      workers: [...enrichedWorkers].sort(bySerialDesc),
+      lots: [...lots].sort(bySerialDesc),
+      vendorPayments: [...vendorPayments].sort(bySerialDesc),
+      workerPayments: [...workerPayments].sort(bySerialDesc),
+      customers: [...enrichedCustomers].sort(bySerialDesc),
+      sales: [...enrichedSales].sort(bySerialDesc),
+      customerPayments: [...customerPayments].sort(bySerialDesc),
       users: safeUsers,
-      warehouseEntries,
+      warehouseEntries: [...warehouseEntries].sort(bySerialDesc),
+      fabricGr: [...fabricGr].sort(bySerialDesc),
+      salesReturns: [...salesReturns].sort(bySerialDesc),
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

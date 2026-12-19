@@ -42,8 +42,10 @@ export async function POST(req: Request) {
     }
 
     const role = body.role === 'owner' ? 'owner' : body.role === 'staff' ? 'staff' : 'manager';
+    const nextNo = users.reduce((m, u) => Math.max(m, Number(u.serial_no) || 0), 0) + 1;
     const user = {
-      id: `USR-${Date.now().toString().slice(-5)}`,
+      id: `USR-${String(nextNo).padStart(3, '0')}`,
+      serial_no: nextNo,
       name: String(body.name || 'Staff User').trim(),
       email: cleanEmail || undefined,
       passwordHash: cleanPassword ? hashPassword(cleanPassword) : undefined,

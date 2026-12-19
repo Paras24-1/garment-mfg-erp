@@ -13,6 +13,7 @@ import UsersAuditBackupView from '@/components/erp/UsersAuditBackupView';
 import StageBoardView from '@/components/erp/StageBoardView';
 import WarehouseView from '@/components/erp/WarehouseView';
 import DayBookView from '@/components/erp/DayBookView';
+import AnalyticsView from '@/components/erp/AnalyticsView';
 import AiAssistantPanel from '@/components/erp/AiAssistantPanel';
 import {
   Factory,
@@ -38,6 +39,7 @@ import {
   Kanban,
   Warehouse,
   BookOpen,
+  BarChart3,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -53,6 +55,7 @@ const NAV = [
   { id: 'invoices', label: 'Sales Invoices', icon: FileText, group: 'Sales & Accounts' },
   { id: 'customers', label: 'Customer Accounts', icon: UserCheck, group: 'Sales & Accounts' },
   { id: 'daybook', label: 'Day Book', icon: BookOpen, group: 'Sales & Accounts' },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'Sales & Accounts' },
   { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Control & Security', ownerOnly: true },
 ];
 
@@ -81,11 +84,28 @@ function ErpShell() {
     customerPayments: [],
     users: [],
     warehouseEntries: [],
+    fabricGr: [],
+    salesReturns: [],
   });
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3500);
+    setTimeout(() => setToast(''), 4500);
+  };
+
+  const handleUndoDelete = async () => {
+    const res = await fetch('/api/erp/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'undo_last' }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setToast(`Restored ${json.label}`);
+      await fetchData();
+    } else {
+      setToast(json.error || 'Nothing to undo');
+    }
   };
 
   const fetchData = async () => {
@@ -326,6 +346,7 @@ function ErpShell() {
                   fabrics={data.fabrics}
                   materials={data.materials}
                   vendorPayments={data.vendorPayments}
+                  fabricGr={data.fabricGr || []}
                   canDelete={canDelete}
                   canPay={canPay}
                   onRefresh={fetchData}
@@ -369,6 +390,18 @@ function ErpShell() {
                   customerPayments={data.customerPayments}
                 />
               )}
+              {activeTab === 'analytics' && (
+                <AnalyticsView
+                  lots={data.lots}
+                  fabrics={data.fabrics}
+                  articles={data.articles}
+                  workers={data.workers}
+                  sales={data.sales}
+                  customerPayments={data.customerPayments}
+                  vendorPayments={data.vendorPayments}
+                  workerPayments={data.workerPayments}
+                />
+              )}
               {activeTab === 'articles' && (
                 <ArticlesBarcodeView
                   articles={data.articles}
@@ -393,6 +426,7 @@ function ErpShell() {
                   customers={data.customers}
                   sales={data.sales}
                   customerPayments={data.customerPayments}
+                  salesReturns={data.salesReturns || []}
                   canDelete={canDelete}
                   onRefresh={fetchData}
                   onToast={showToast}
@@ -457,8 +491,16 @@ function ErpShell() {
       />
 
       {toast && (
-        <div className="fixed bottom-16 md:bottom-5 right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 border border-indigo-500/40 text-white text-xs font-bold shadow-2xl">
-          {toast}
+        <div className="fixed bottom-20 md:bottom-5 right-4 md:right-5 z-[300] px-4 py-2.5 rounded-xl bg-slate-950 border border-indigo-500/40 text-white text-xs font-bold shadow-2xl flex items-center gap-3">
+          <span>{toast}</span>
+          {canDelete && toast.toLowerCase().includes('trash') && (
+            <button
+              onClick={handleUndoDelete}
+              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px]"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

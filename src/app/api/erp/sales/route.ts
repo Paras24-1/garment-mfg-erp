@@ -9,6 +9,8 @@ const SALES_KEY = 'mfg:sales';
 const SALES_FILE = 'sales.json';
 const CPAY_KEY = 'mfg:customer_payments';
 const CPAY_FILE = 'customer_payments.json';
+const SRET_KEY = 'mfg:sales_returns';
+const SRET_FILE = 'sales_returns.json';
 
 function computeDueDate(dateStr: string, creditDays: number) {
   const d = new Date(dateStr || new Date().toISOString().slice(0, 10));
@@ -167,6 +169,68 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, receipt });
     }
 
+    if (action === 'create_sales_return') {
+      const [customers, sales, articles, returns] = await Promise.all([
+        readStore<any[]>(CUST_KEY, CUST_FILE, []),
+        readStore<any[]>(SALES_KEY, SALES_FILE, []),
+        readStore<any[]>('mfg:articles', 'articles.json', []),
+        readStore<any[]>(SRET_KEY, SRET_FILE, []),
+      ]);
+      const customer = customers.find((c) => c.id === body.customer_id);
+      if (!customer) return NextResponse.json({ success: false, error: 'Select a customer' }, { status: 400 });
+
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const items = rawItems
+        .map((it: any) => {
+          const art = articles.find((a) => a.id === it.article_id);
+          const qty = Number(it.qty) || 0;
+          const rate = Number(it.rate ?? art?.wholesale_rate) || 0;
+          if (!art || qty <= 0) return null;
+          return {
+            article_id: art.id,
+            article_code: art.code,
+            article_name: art.name,
+            qty,
+            rate,
+            amount: qty * rate,
+          };
+        })
+        .filter(Boolean);
+
+      if (items.length === 0) {
+        return NextResponse.json({ success: false, error: 'Enter at least 1 returned item with qty > 0' }, { status: 400 });
+      }
+
+      const invoice = body.invoice_id ? sales.find((s) => s.id === body.invoice_id) : null;
+      const nextNo = returns.reduce((m, r) => Math.max(m, Number(r.serial_no) || 0), 0) + 1;
+      const totalQty = items.reduce((s: number, i: any) => s + i.qty, 0);
+      const totalAmount = items.reduce((s: number, i: any) => s + i.amount, 0);
+
+      const ret = {
+        id: `SR-${String(nextNo).padStart(3, '0')}`,
+        serial_no: nextNo,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        customer_id: customer.id,
+        customer_name: customer.name,
+        invoice_id: invoice?.id || '',
+        invoice_no: invoice?.invoice_no || '',
+        items,
+        total_qty: totalQty,
+        total_amount: totalAmount,
+        notes: String(body.notes || 'Sales return / credit note').trim(),
+      };
+      returns.unshift(ret);
+      await writeStore(SRET_KEY, SRET_FILE, returns);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'sales_return',
+        entity_id: ret.id,
+        label: `${ret.id} ← ${customer.name} (+${totalQty} pcs)`,
+        details: `Credit ₹${totalAmount}${ret.invoice_no ? ` against ${ret.invoice_no}` : ''}`,
+      });
+      return NextResponse.json({ success: true, salesReturn: ret });
+    }
+
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -186,6 +250,7 @@ export async function DELETE(req: Request) {
       invoice: { key: SALES_KEY, file: SALES_FILE, entity: 'invoice', labelFn: (x) => `${x.invoice_no} · ₹${x.net_amount} (${x.customer_name})` },
       customer: { key: CUST_KEY, file: CUST_FILE, entity: 'customer', labelFn: (x) => `${x.id} · ${x.name}` },
       customer_payment: { key: CPAY_KEY, file: CPAY_FILE, entity: 'customer_payment', labelFn: (x) => `${x.id} · ₹${x.amount} (${x.customer_name})` },
+      sales_return: { key: SRET_KEY, file: SRET_FILE, entity: 'sales_return', labelFn: (x) => `${x.id} · ₹${x.total_amount} (${x.customer_name})` },
     };
     const cfg = map[String(type || '')];
     if (!cfg) return NextResponse.json({ success: false, error: 'Invalid delete type' }, { status: 400 });

@@ -12,15 +12,19 @@ import {
   AlertTriangle,
   X,
   ShoppingCart,
+  RotateCcw,
+  Download,
 } from 'lucide-react';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { Article, Customer, SalesInvoice } from '@/types/erp';
+import { downloadCsv } from '@/lib/exportCsv';
 
 export default function SalesBillingView({
   articles,
   customers,
   sales,
   customerPayments,
+  salesReturns = [],
   canDelete,
   onRefresh,
   onToast,
@@ -32,6 +36,7 @@ export default function SalesBillingView({
   customers: Customer[];
   sales: SalesInvoice[];
   customerPayments: any[];
+  salesReturns?: any[];
   canDelete: boolean;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -65,6 +70,64 @@ export default function SalesBillingView({
   const [rcpAmt, setRcpAmt] = useState(preselectedPayCustomer ? String(preselectedPayCustomer.balance_due || 0) : '');
   const [rcpMode, setRcpMode] = useState('Bank / UPI');
   const [rcpNotes, setRcpNotes] = useState('');
+
+  // Sales Return / Credit Note Modal
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [retCustId, setRetCustId] = useState(customers[0]?.id || '');
+  const [retInvId, setRetInvId] = useState('');
+  const [retArtId, setRetArtId] = useState(articles[0]?.id || '');
+  const [retQty, setRetQty] = useState('1');
+  const [retRate, setRetRate] = useState('');
+  const [retNotes, setRetNotes] = useState('');
+
+  const handleCreateSalesReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cid = retCustId || customers[0]?.id;
+    const aid = retArtId || articles[0]?.id;
+    if (!cid || !aid) {
+      onToast('Select customer and product');
+      return;
+    }
+    const art = articles.find((a) => a.id === aid);
+    const res = await fetch('/api/erp/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_sales_return',
+        customer_id: cid,
+        invoice_id: retInvId || undefined,
+        items: [{ article_id: aid, qty: Number(retQty) || 0, rate: Number(retRate || art?.wholesale_rate) || 0 }],
+        notes: retNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Recorded Sales Return ${json.salesReturn.id} (+${json.salesReturn.total_qty} pcs back to stock)`);
+      setShowReturnModal(false);
+      setRetQty('1');
+      setRetNotes('');
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to record sales return');
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (subTab === 'customers') {
+      downloadCsv(
+        `customer-accounts-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['ID', 'Customer', 'City', 'Phone', 'Total Sales', 'Received', 'Balance Due', 'Max Days Overdue'],
+        customers.map((c) => [c.id, c.name, c.city, c.phone, c.total_sales || 0, c.total_received || 0, c.balance_due || 0, c.max_days_overdue || 0])
+      );
+    } else {
+      downloadCsv(
+        `sales-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Invoice #', 'Date', 'Due Date', 'Customer', 'Qty', 'Net Amount', 'Balance Due', 'Status'],
+        sales.map((i) => [i.invoice_no, i.date, i.due_date, i.customer_name, i.total_qty, i.net_amount, i.balance_due, i.status])
+      );
+    }
+    onToast('CSV exported!');
+  };
 
   React.useEffect(() => {
     if (activeMode) {
@@ -207,7 +270,7 @@ export default function SalesBillingView({
     }
   };
 
-  const handleDelete = async (type: 'invoice' | 'customer' | 'customer_payment', id: string, label: string) => {
+  const handleDelete = async (type: 'invoice' | 'customer' | 'customer_payment' | 'sales_return', id: string, label: string) => {
     if (!canDelete) return;
     if (!window.confirm(`Move ${label} to Trash?`)) return;
     const res = await fetch(`/api/erp/sales?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -260,12 +323,37 @@ export default function SalesBillingView({
           </div>
         )}
 
-        <button
-          onClick={() => setShowCustModal(true)}
-          className="px-4 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1"
-        >
-          <Plus className="w-3.5 h-3.5" /> Add Customer
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {(subTab === 'customers' || subTab === 'invoices') && (
+            <button
+              onClick={handleExportCsv}
+              className="px-3.5 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5" /> Export CSV
+            </button>
+          )}
+          {subTab === 'invoices' && (
+            <button
+              onClick={() => {
+                if (!retCustId && customers[0]?.id) setRetCustId(customers[0].id);
+                if (!retArtId && articles[0]?.id) {
+                  setRetArtId(articles[0].id);
+                  setRetRate(String(articles[0].wholesale_rate || ''));
+                }
+                setShowReturnModal(true);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Sales Return
+            </button>
+          )}
+          <button
+            onClick={() => setShowCustModal(true)}
+            className="px-4 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Customer
+          </button>
+        </div>
       </div>
 
       {/* BARCODE POS & DIRECT SALES */}
@@ -581,6 +669,92 @@ export default function SalesBillingView({
                 ))}
               </tbody>
             </table>
+          </div>
+          {salesReturns.length > 0 && (
+            <div className="border-t bg-amber-50/40 p-4 space-y-2">
+              <div className="text-xs font-black text-amber-900">Sales Returns / Credit Notes ({salesReturns.length})</div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-amber-200/60">
+                    {salesReturns.map((sr) => (
+                      <tr key={sr.id}>
+                        <td className="py-2 pr-3 font-mono font-bold text-amber-800">{sr.id}</td>
+                        <td className="py-2 pr-3 text-slate-500">{sr.date}</td>
+                        <td className="py-2 pr-3 font-bold">{sr.customer_name} {sr.invoice_no ? `(${sr.invoice_no})` : ''}</td>
+                        <td className="py-2 pr-3 font-semibold text-emerald-700">+{sr.total_qty} pcs returned</td>
+                        <td className="py-2 pr-3 text-right font-black text-rose-600">-₹{Number(sr.total_amount).toLocaleString('en-IN')}</td>
+                        <td className="py-2 text-right">
+                          {canDelete && (
+                            <button onClick={() => handleDelete('sales_return', sr.id, sr.id)} className="p-1 text-rose-600">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SALES RETURN / CREDIT NOTE MODAL */}
+      {showReturnModal && (
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Record Sales Return / Credit Note</span>
+              <button onClick={() => setShowReturnModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleCreateSalesReturn} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Customer *</label>
+                <select required value={retCustId} onChange={(e) => setRetCustId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold">
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Against Invoice (optional)</label>
+                <select value={retInvId} onChange={(e) => setRetInvId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white">
+                  <option value="">— General Credit Note —</option>
+                  {sales.filter((s) => !retCustId || s.customer_id === retCustId).map((s) => (
+                    <option key={s.id} value={s.id}>{s.invoice_no} ({s.date} · ₹{s.net_amount})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600">Returned Product *</label>
+                <select
+                  required
+                  value={retArtId}
+                  onChange={(e) => {
+                    setRetArtId(e.target.value);
+                    const found = articles.find((a) => a.id === e.target.value);
+                    if (found) setRetRate(String(found.wholesale_rate));
+                  }}
+                  className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                >
+                  {articles.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name} (₹{a.wholesale_rate})</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Return Qty (pcs) *</label>
+                  <input type="number" min="1" required value={retQty} onChange={(e) => setRetQty(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Credit Rate (₹/pc)</label>
+                  <input type="number" min="0" required value={retRate} onChange={(e) => setRetRate(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+              </div>
+              <input value={retNotes} onChange={(e) => setRetNotes(e.target.value)} placeholder="Return reason / notes" className="w-full px-3 py-2 rounded-xl border" />
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setShowReturnModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-amber-600 text-white font-bold">Save Return</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

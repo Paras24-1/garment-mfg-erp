@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { BookOpen, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { BookOpen, ArrowDownLeft, ArrowUpRight, Download } from 'lucide-react';
+import { downloadCsv } from '@/lib/exportCsv';
 
 interface DayBookRow {
   id: string;
@@ -151,6 +152,18 @@ export default function DayBookView({
             <p className="text-[11px] text-slate-500">Chronological register of receipts, payments, sales bills &amp; purchase bills</p>
           </div>
         </div>
+        <button
+          onClick={() =>
+            downloadCsv(
+              `day-book-${new Date().toISOString().slice(0, 10)}.csv`,
+              ['Date', 'Entry Type', 'Ref', 'Party', 'Mode/Qty', 'Notes', 'Amount'],
+              filtered.map((r) => [r.date, r.type, r.ref, r.party, r.mode, r.notes || '', r.amount])
+            )
+          }
+          className="px-3.5 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5"
+        >
+          <Download className="w-3.5 h-3.5" /> Export CSV
+        </button>
       </div>
 
       {/* Summary Strip */}
