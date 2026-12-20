@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Trash2, IndianRupee, X, Edit3, BookOpen, Download, Printer } from 'lucide-react';
+import { Plus, Trash2, IndianRupee, X, Edit3, BookOpen, Download, Printer, Users } from 'lucide-react';
 import { STAGE_DEFINITIONS, StageKey, Worker } from '@/types/erp';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 import { downloadCsv } from '@/lib/exportCsv';
@@ -142,16 +142,59 @@ export default function WorkersAccountsView({
           ))}
         </div>
 
-        <button
-          onClick={() => {
-            setEditWorkerId(null);
-            setWName(''); setWStage(''); setWPhone(''); setWCity(''); setWRate('');
-            setShowAdd(true);
-          }}
-          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" /> Add Stage Worker
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map((w) => w.id))}
+              className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              {selectedIds.length === filtered.length ? 'Deselect All' : 'Select All'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              downloadCsv(
+                `workers-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['ID', 'Name', 'Stage', 'Lots', 'Pcs', 'Earned', 'Paid', 'Balance Due'],
+                filtered.map((w) => [w.id, w.name, w.stage, w.lots_count || 0, w.pcs_completed || 0, w.total_earned || 0, w.total_paid || 0, w.balance_due || 0])
+              );
+              onToast('Exported workers CSV!');
+            }}
+            className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
+          </button>
+          <button
+            onClick={() => {
+              setEditWorkerId(null);
+              setWName(''); setWStage(''); setWPhone(''); setWCity(''); setWRate('');
+              setShowAdd(true);
+            }}
+            className="px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+          >
+            <Plus className="w-4 h-4" /> Add Stage Worker
+          </button>
+        </div>
+      </div>
+
+      {/* Jobwork-style 3 Summary KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        {[
+          { label: 'Payable (Earned on Lots)', value: `₹${filtered.reduce((s, w) => s + (w.total_earned || 0), 0).toLocaleString('en-IN')}`, color: '#6366f1', bg: '#eef2ff' },
+          { label: 'Total Paid to Workers', value: `₹${filtered.reduce((s, w) => s + (w.total_paid || 0), 0).toLocaleString('en-IN')}`, color: '#10b981', bg: '#f0fdf4' },
+          { label: 'Balance Due', value: `₹${filtered.reduce((s, w) => s + Math.max(0, w.balance_due || 0), 0).toLocaleString('en-IN')}`, color: '#f59e0b', bg: '#fffbeb' },
+        ].map((s, i) => (
+          <div key={i} className="rounded-2xl p-4 border flex items-center gap-4 bg-white">
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl font-black shrink-0" style={{ background: s.bg, color: s.color }}>₹</div>
+            <div>
+              <div className="text-xs text-slate-500 font-medium">{s.label}</div>
+              <div className="text-lg font-black text-slate-900">{s.value}</div>
+            </div>
+          </div>
+        ))}
       </div>
 
       <BulkActionBar
@@ -174,99 +217,132 @@ export default function WorkersAccountsView({
         onBulkDelete={handleBulkDelete}
       />
 
-      <div className="rounded-2xl border bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                <th className="px-3 py-3 w-8">
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border p-12 bg-white text-center space-y-3">
+          <Users className="w-10 h-10 text-indigo-400 mx-auto" />
+          <div className="text-sm font-bold text-slate-900">No Stage Workers Added Yet</div>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your production workers (Cutting, Print/Emb, Tailor Stitching, Overlock, Washing, Pressman, Packing) to track lots and passbooks.</p>
+          <button
+            onClick={() => {
+              setEditWorkerId(null);
+              setWName(''); setWStage(''); setWPhone(''); setWCity(''); setWRate('');
+              setShowAdd(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white"
+            style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+          >
+            <Plus className="w-4 h-4" /> Add Your First Worker
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filtered.map((w, i) => {
+            const stLabel = STAGE_DEFINITIONS.find((s) => s.key === w.stage)?.label || w.stage;
+            const due = Number(w.balance_due) || 0;
+            const earned = Number(w.total_earned) || 0;
+            const paid = Number(w.total_paid) || 0;
+            return (
+              <div
+                key={w.id}
+                className={`rounded-2xl border p-4 flex flex-col gap-3 hover:shadow-md transition bg-white ${
+                  deletingId === w.id ? 'erp-deleting' : selectedIds.includes(w.id) ? 'ring-2 ring-indigo-500' : ''
+                }`}
+                style={{
+                  borderLeft: `4px solid ${due > 0 ? '#f59e0b' : '#10b981'}`,
+                }}
+              >
+                <div className="flex items-center gap-3">
                   <input
                     type="checkbox"
-                    checked={filtered.length > 0 && selectedIds.length === filtered.length}
-                    onChange={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map((w) => w.id))}
-                    className="w-3.5 h-3.5 accent-indigo-600"
+                    checked={selectedIds.includes(w.id)}
+                    onChange={() => setSelectedIds((p) => (p.includes(w.id) ? p.filter((x) => x !== w.id) : [...p, w.id]))}
+                    className="w-4 h-4 accent-indigo-600 cursor-pointer shrink-0"
                   />
-                </th>
-                <th className="px-4 py-3 text-left">Worker / Unit</th>
-                <th className="px-4 py-3 text-left">Stage</th>
-                <th className="px-4 py-3 text-right">Lots / Pcs</th>
-                <th className="px-4 py-3 text-right">Shortage</th>
-                <th className="px-4 py-3 text-right">Earned</th>
-                <th className="px-4 py-3 text-right">Paid</th>
-                <th className="px-4 py-3 text-right">Balance Due</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((w) => {
-                const stLabel = STAGE_DEFINITIONS.find((s) => s.key === w.stage)?.label || w.stage;
-                return (
-                  <tr key={w.id} className={deletingId === w.id ? 'erp-deleting' : selectedIds.includes(w.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
-                    <td className="px-3 py-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(w.id)}
-                        onChange={() => setSelectedIds((p) => (p.includes(w.id) ? p.filter((x) => x !== w.id) : [...p, w.id]))}
-                        className="w-3.5 h-3.5 accent-indigo-600"
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{w.name}</div>
-                      <div className="text-[10px] text-slate-400">{w.id} {w.phone ? `· ${w.phone}` : ''}</div>
-                    </td>
-                    <td className="px-4 py-3"><span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px]">{stLabel}</span></td>
-                    <td className="px-4 py-3 text-right">{w.lots_count || 0} lots · {w.pcs_completed || 0} pcs</td>
-                    <td className="px-4 py-3 text-right text-rose-600 font-semibold">{w.shortage_pcs || 0} pcs</td>
-                    <td className="px-4 py-3 text-right font-bold">₹{(w.total_earned || 0).toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-3 text-right text-emerald-600 font-semibold">₹{(w.total_paid || 0).toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-3 text-right font-black text-rose-600">₹{(w.balance_due || 0).toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
-                      <button
-                        onClick={() => setPassbookWorker(w)}
-                        title="Open Worker Passbook"
-                        className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold inline-flex items-center gap-1"
-                      >
-                        <BookOpen className="w-3 h-3" /> Passbook
-                      </button>
-                      {canPay && (
-                        <button
-                          onClick={() => { setPayTarget(w); setPayAmt(String(Math.max(0, w.balance_due || 0))); }}
-                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
-                        >
-                          <IndianRupee className="w-3 h-3" /> Pay
-                        </button>
-                      )}
-                      <button
-                        onClick={() => {
-                          setEditWorkerId(w.id);
-                          setWName(w.name);
-                          setWStage(w.stage);
-                          setWPhone(w.phone || '');
-                          setWCity(w.city || '');
-                          setWRate(String(w.default_rate || 0));
-                          setShowAdd(true);
-                        }}
-                        title="Edit Worker"
-                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      {canDelete && (
-                        <button onClick={() => handleDelete('worker', w.id, w.name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {filtered.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No workers added for this stage yet.</td></tr>
-              )}
-            </tbody>
-          </table>
+                  <div
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shrink-0"
+                    style={{ background: `hsl(${(i * 37) % 360},65%,50%)` }}
+                  >
+                    {w.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-sm text-slate-900 truncate">{w.name}</div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {w.id} {w.phone ? `· ${w.phone}` : ''} {w.city ? `· ${w.city}` : ''}
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 shrink-0">
+                    {stLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
+                  <span>Lots: <b>{w.lots_count || 0}</b> · Pcs: <b className="text-emerald-600">{w.pcs_completed || 0}</b></span>
+                  <span className="text-rose-600 font-semibold">Shortage: {w.shortage_pcs || 0} pcs</span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl py-2 bg-slate-50">
+                    <div className="text-xs font-black text-indigo-600">₹{earned.toLocaleString('en-IN')}</div>
+                    <div className="text-[10px] text-slate-400">Earned</div>
+                  </div>
+                  <div className="rounded-xl py-2 bg-slate-50">
+                    <div className="text-xs font-black text-emerald-600">₹{paid.toLocaleString('en-IN')}</div>
+                    <div className="text-[10px] text-slate-400">Paid</div>
+                  </div>
+                  <div className="rounded-xl py-2 bg-slate-50">
+                    <div className="text-xs font-black" style={{ color: due > 0 ? '#f59e0b' : due < 0 ? '#0284c7' : '#10b981' }}>
+                      ₹{Math.abs(due).toLocaleString('en-IN')}
+                    </div>
+                    <div className="text-[10px] text-slate-400">{due < 0 ? 'Advance' : 'Due'}</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    onClick={() => setPassbookWorker(w)}
+                    className="flex-1 py-1.5 text-xs font-semibold rounded-xl border text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-indigo-600" /> Passbook
+                  </button>
+                  {canPay && (
+                    <button
+                      onClick={() => { setPayTarget(w); setPayAmt(String(Math.max(0, w.balance_due || 0))); }}
+                      className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white flex items-center justify-center gap-1"
+                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    >
+                      <IndianRupee className="w-3.5 h-3.5" /> Pay
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setEditWorkerId(w.id);
+                      setWName(w.name);
+                      setWStage(w.stage);
+                      setWPhone(w.phone || '');
+                      setWCity(w.city || '');
+                      setWRate(String(w.default_rate || 0));
+                      setShowAdd(true);
+                    }}
+                    title="Edit Worker"
+                    className="p-1.5 rounded-xl border text-indigo-600 hover:bg-indigo-50"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => handleDelete('worker', w.id, w.name)}
+                      title="Delete Worker"
+                      className="p-1.5 rounded-xl border text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      )}
 
       {workerPayments.length > 0 && (
         <div className="rounded-2xl border bg-white overflow-hidden">
