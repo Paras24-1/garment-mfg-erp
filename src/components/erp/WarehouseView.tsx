@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download } from 'lucide-react';
+import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download, Edit3 } from 'lucide-react';
 import { downloadCsv } from '@/lib/exportCsv';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 
@@ -27,6 +27,7 @@ export default function WarehouseView({
   const [notes, setNotes] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editEntryId, setEditEntryId] = useState<string | null>(null);
 
   const totalReadyPcs = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0), 0);
   const totalValue = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0) * (Number(a.wholesale_rate) || 0), 0);
@@ -51,10 +52,10 @@ export default function WarehouseView({
       return;
     }
     const res = await fetch('/api/erp/warehouse', {
-      method: 'POST',
+      method: editEntryId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        article_id: aid,
+        ...(editEntryId ? { id: editEntryId } : { article_id: aid }),
         qty: Number(qty) || 0,
         entry_type: entryType,
         date,
@@ -63,13 +64,14 @@ export default function WarehouseView({
     });
     const json = await res.json();
     if (json.success) {
-      onToast(`Added +${json.entry.qty} pcs direct ready stock for ${json.entry.article_code}`);
+      onToast(editEntryId ? `Updated ${json.entry.id}` : `Added +${json.entry.qty} pcs direct ready stock for ${json.entry.article_code}`);
       setShowModal(false);
+      setEditEntryId(null);
       setQty('');
       setNotes('');
       await onRefresh();
     } else {
-      onToast(json.error || 'Failed to add ready stock');
+      onToast(json.error || 'Failed to save ready stock');
     }
   };
 
@@ -271,7 +273,22 @@ export default function WarehouseView({
                   <td className="px-4 py-2.5 uppercase text-[10px] font-bold text-slate-600">{we.entry_type.replace('_', ' ')}</td>
                   <td className="px-4 py-2.5 text-right font-black text-emerald-600">+{we.qty} pcs</td>
                   <td className="px-4 py-2.5 text-slate-500">{we.notes || '—'}</td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                    <button
+                      onClick={() => {
+                        setEditEntryId(we.id);
+                        setArticleId(we.article_id);
+                        setQty(String(we.qty));
+                        setEntryType(we.entry_type || 'direct_in');
+                        setDate(we.date || new Date().toISOString().slice(0, 10));
+                        setNotes(we.notes || '');
+                        setShowModal(true);
+                      }}
+                      title="Edit Entry"
+                      className="p-1 text-indigo-600 hover:bg-indigo-50 rounded"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
                     {canDelete && (
                       <button
                         onClick={() => handleDeleteEntry(we.id, `${we.article_code} (+${we.qty})`)}

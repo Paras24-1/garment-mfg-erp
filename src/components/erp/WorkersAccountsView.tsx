@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Trash2, IndianRupee, X } from 'lucide-react';
+import { Plus, Trash2, IndianRupee, X, Edit3 } from 'lucide-react';
 import { STAGE_DEFINITIONS, StageKey, Worker } from '@/types/erp';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 import { downloadCsv } from '@/lib/exportCsv';
@@ -35,14 +35,15 @@ export default function WorkersAccountsView({
   const [payNotes, setPayNotes] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editWorkerId, setEditWorkerId] = useState<string | null>(null);
 
   const handleAddWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch('/api/erp/workers', {
-      method: 'POST',
+      method: editWorkerId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'add_worker',
+        ...(editWorkerId ? { id: editWorkerId } : { action: 'add_worker' }),
         name: wName,
         stage: wStage,
         phone: wPhone,
@@ -52,8 +53,9 @@ export default function WorkersAccountsView({
     });
     const json = await res.json();
     if (json.success) {
-      onToast(`Added ${json.worker.name}`);
+      onToast(editWorkerId ? `Updated ${json.worker.name}` : `Added ${json.worker.name}`);
       setShowAdd(false);
+      setEditWorkerId(null);
       setWName(''); setWPhone(''); setWCity(''); setWRate('');
       await onRefresh();
     } else {
@@ -138,7 +140,11 @@ export default function WorkersAccountsView({
         </div>
 
         <button
-          onClick={() => setShowAdd(true)}
+          onClick={() => {
+            setEditWorkerId(null);
+            setWName(''); setWStage('stitching'); setWPhone(''); setWCity(''); setWRate('');
+            setShowAdd(true);
+          }}
           className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" /> Add Stage Worker
@@ -222,6 +228,21 @@ export default function WorkersAccountsView({
                           <IndianRupee className="w-3 h-3" /> Pay
                         </button>
                       )}
+                      <button
+                        onClick={() => {
+                          setEditWorkerId(w.id);
+                          setWName(w.name);
+                          setWStage(w.stage);
+                          setWPhone(w.phone || '');
+                          setWCity(w.city || '');
+                          setWRate(String(w.default_rate || 0));
+                          setShowAdd(true);
+                        }}
+                        title="Edit Worker"
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
                       {canDelete && (
                         <button onClick={() => handleDelete('worker', w.id, w.name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
                           <Trash2 className="w-3.5 h-3.5" />

@@ -53,6 +53,38 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
+  try {
+    const body = await req.json();
+    const entries = await readStore<any[]>(KEY, FILE, []);
+    const idx = entries.findIndex((e) => e.id === body.id);
+    if (idx === -1) return NextResponse.json({ success: false, error: 'Entry not found' }, { status: 404 });
+    const qty = body.qty !== undefined ? Number(body.qty) || 0 : entries[idx].qty;
+    if (qty <= 0) return NextResponse.json({ success: false, error: 'Quantity must be > 0' }, { status: 400 });
+
+    entries[idx] = {
+      ...entries[idx],
+      qty,
+      date: body.date || entries[idx].date,
+      entry_type: body.entry_type ?? entries[idx].entry_type,
+      notes: body.notes !== undefined ? String(body.notes).trim() : entries[idx].notes,
+    };
+    await writeStore(KEY, FILE, entries);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'warehouse_stock',
+      entity_id: entries[idx].id,
+      label: `Edited ${entries[idx].id} (${entries[idx].article_code})`,
+      details: `Qty: ${qty} pcs · ${entries[idx].entry_type}`,
+    });
+    return NextResponse.json({ success: true, entry: entries[idx] });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   const auth = requireAuth(req, { requireDelete: true });
   if (auth.errorResponse) return auth.errorResponse;

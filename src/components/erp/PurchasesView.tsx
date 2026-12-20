@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Trash2, CheckCircle2, Truck, Layers, Box, Users, IndianRupee, X, RotateCcw, Download } from 'lucide-react';
+import { Plus, Trash2, CheckCircle2, Truck, Layers, Box, Users, IndianRupee, X, RotateCcw, Download, Edit3 } from 'lucide-react';
 import { FabricPurchase, MaterialPurchase, RAW_MATERIAL_CATEGORIES, Vendor } from '@/types/erp';
 import { downloadCsv } from '@/lib/exportCsv';
 import BulkActionBar from '@/components/erp/BulkActionBar';
@@ -72,6 +72,25 @@ export default function PurchasesView({
   const [grNotes, setGrNotes] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editItem, setEditItem] = useState<{ type: 'vendor' | 'fabric' | 'material'; data: any } | null>(null);
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editItem) return;
+    const res = await fetch('/api/erp/purchases', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: editItem.type, ...editItem.data }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Updated ${editItem.type}`);
+      setEditItem(null);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Update failed');
+    }
+  };
 
   const handleSaveFabricGr = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -437,6 +456,13 @@ export default function PurchasesView({
                           <RotateCcw className="w-3 h-3" /> GR
                         </button>
                       )}
+                      <button
+                        onClick={() => setEditItem({ type: 'fabric', data: { id: f.id, bill_no: f.bill_no, date: f.date, fabric_name: f.fabric_name, gsm: f.gsm, color: f.color, unit: f.unit, qty: f.qty, rate: f.rate, notes: f.notes } })}
+                        title="Edit Fabric"
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
                       {canDelete && (
                         <button onClick={() => handleDelete('fabric', f.id, f.fabric_name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
                           <Trash2 className="w-3.5 h-3.5" />
@@ -529,7 +555,14 @@ export default function PurchasesView({
                     <td className="px-4 py-3 text-right font-black text-emerald-600">{m.remaining_qty} {m.unit}</td>
                     <td className="px-4 py-3 text-right">₹{m.rate}</td>
                     <td className="px-4 py-3 text-right font-bold">₹{m.total_amount.toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      <button
+                        onClick={() => setEditItem({ type: 'material', data: { id: m.id, bill_no: m.bill_no, date: m.date, category: m.category, item_name: m.item_name, unit: m.unit, qty: m.qty, rate: m.rate, notes: m.notes } })}
+                        title="Edit Raw Material"
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
                       {canDelete && (
                         <button onClick={() => handleDelete('material', m.id, m.item_name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
                           <Trash2 className="w-3.5 h-3.5" />
@@ -626,6 +659,13 @@ export default function PurchasesView({
                             <IndianRupee className="w-3 h-3" /> Pay
                           </button>
                         )}
+                        <button
+                          onClick={() => setEditItem({ type: 'vendor', data: { id: v.id, name: v.name, vendor_type: v.type, phone: v.phone, city: v.city, gstin: v.gstin, credit_days: v.credit_days } })}
+                          title="Edit Vendor"
+                          className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
                         {canDelete && (
                           <button onClick={() => handleDelete('vendor', v.id, v.name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
                             <Trash2 className="w-3.5 h-3.5" />
@@ -972,6 +1012,59 @@ export default function PurchasesView({
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setPayVendorTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold">Record Payment</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT MODAL */}
+      {editItem && (
+        <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold capitalize">Edit {editItem.type}</span>
+              <button onClick={() => setEditItem(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="p-5 space-y-3 text-xs">
+              {editItem.type === 'vendor' && (
+                <>
+                  <input required value={editItem.data.name || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, name: e.target.value } })} placeholder="Vendor Name *" className="w-full px-3 py-2 rounded-xl border" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input value={editItem.data.phone || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, phone: e.target.value } })} placeholder="Phone" className="px-3 py-2 rounded-xl border" />
+                    <input value={editItem.data.city || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, city: e.target.value } })} placeholder="City" className="px-3 py-2 rounded-xl border" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input value={editItem.data.gstin || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, gstin: e.target.value } })} placeholder="GSTIN" className="px-3 py-2 rounded-xl border" />
+                    <input type="number" value={editItem.data.credit_days ?? 30} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, credit_days: e.target.value } })} placeholder="Credit Days" className="px-3 py-2 rounded-xl border" />
+                  </div>
+                </>
+              )}
+              {editItem.type === 'fabric' && (
+                <>
+                  <input required value={editItem.data.fabric_name || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, fabric_name: e.target.value } })} placeholder="Fabric Name *" className="w-full px-3 py-2 rounded-xl border font-bold" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input value={editItem.data.gsm || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, gsm: e.target.value } })} placeholder="GSM" className="px-3 py-2 rounded-xl border" />
+                    <input value={editItem.data.color || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, color: e.target.value } })} placeholder="Color" className="px-3 py-2 rounded-xl border" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input type="number" step="any" required value={editItem.data.qty ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, qty: e.target.value } })} placeholder="Qty" className="px-3 py-2 rounded-xl border font-bold" />
+                    <input type="number" step="any" required value={editItem.data.rate ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, rate: e.target.value } })} placeholder="Rate" className="px-3 py-2 rounded-xl border font-bold" />
+                  </div>
+                </>
+              )}
+              {editItem.type === 'material' && (
+                <>
+                  <input required value={editItem.data.item_name || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, item_name: e.target.value } })} placeholder="Item Name *" className="w-full px-3 py-2 rounded-xl border font-bold" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input type="number" step="any" required value={editItem.data.qty ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, qty: e.target.value } })} placeholder="Qty" className="px-3 py-2 rounded-xl border font-bold" />
+                    <input type="number" step="any" required value={editItem.data.rate ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, rate: e.target.value } })} placeholder="Rate" className="px-3 py-2 rounded-xl border font-bold" />
+                  </div>
+                </>
+              )}
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setEditItem(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold">Save Changes</button>
               </div>
             </form>
           </div>

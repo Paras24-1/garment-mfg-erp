@@ -237,6 +237,54 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
+  try {
+    const body = await req.json();
+    if (body.type === 'customer') {
+      const customers = await readStore<any[]>(CUST_KEY, CUST_FILE, []);
+      const idx = customers.findIndex((c) => c.id === body.id);
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Customer not found' }, { status: 404 });
+      customers[idx] = {
+        ...customers[idx],
+        name: body.name !== undefined ? String(body.name).trim() : customers[idx].name,
+        phone: body.phone !== undefined ? String(body.phone).trim() : customers[idx].phone,
+        city: body.city !== undefined ? String(body.city).trim() : customers[idx].city,
+        gstin: body.gstin !== undefined ? String(body.gstin).trim() : customers[idx].gstin,
+        credit_days: body.credit_days !== undefined ? Math.max(0, Number(body.credit_days) || 0) : customers[idx].credit_days,
+      };
+      await writeStore(CUST_KEY, CUST_FILE, customers);
+      await logAudit(req, { action: 'EDIT', entity_type: 'customer', entity_id: customers[idx].id, label: `Edited ${customers[idx].name}`, details: `${customers[idx].city || ''} · ${customers[idx].phone || ''}` });
+      return NextResponse.json({ success: true, customer: customers[idx] });
+    }
+
+    if (body.type === 'invoice') {
+      const sales = await readStore<any[]>(SALES_KEY, SALES_FILE, []);
+      const idx = sales.findIndex((s) => s.id === body.id);
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Invoice not found' }, { status: 404 });
+      const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : sales[idx].discount;
+      const net = Math.max(0, (Number(sales[idx].subtotal) || 0) - discount);
+      sales[idx] = {
+        ...sales[idx],
+        date: body.date || sales[idx].date,
+        due_date: body.due_date || sales[idx].due_date,
+        discount,
+        net_amount: net,
+        payment_mode: body.payment_mode ?? sales[idx].payment_mode,
+        notes: body.notes !== undefined ? String(body.notes).trim() : sales[idx].notes,
+      };
+      await writeStore(SALES_KEY, SALES_FILE, sales);
+      await logAudit(req, { action: 'EDIT', entity_type: 'invoice', entity_id: sales[idx].id, label: `Edited ${sales[idx].invoice_no}`, details: `Net ₹${net} · Due ${sales[idx].due_date}` });
+      return NextResponse.json({ success: true, invoice: sales[idx] });
+    }
+
+    return NextResponse.json({ success: false, error: 'Invalid edit type' }, { status: 400 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   const auth = requireAuth(req, { requireDelete: true });
   if (auth.errorResponse) return auth.errorResponse;

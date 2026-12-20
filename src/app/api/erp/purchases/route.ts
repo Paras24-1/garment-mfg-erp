@@ -260,6 +260,84 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
+  try {
+    const body = await req.json();
+    const type = body.type;
+
+    if (type === 'vendor') {
+      const vendors = await readStore<any[]>(VENDORS_KEY, VENDORS_FILE, []);
+      const idx = vendors.findIndex((v) => v.id === body.id);
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Vendor not found' }, { status: 404 });
+      vendors[idx] = {
+        ...vendors[idx],
+        name: body.name !== undefined ? String(body.name).trim() : vendors[idx].name,
+        type: body.vendor_type ?? vendors[idx].type,
+        phone: body.phone !== undefined ? String(body.phone).trim() : vendors[idx].phone,
+        city: body.city !== undefined ? String(body.city).trim() : vendors[idx].city,
+        gstin: body.gstin !== undefined ? String(body.gstin).trim() : vendors[idx].gstin,
+        credit_days: body.credit_days !== undefined ? Math.max(0, Number(body.credit_days) || 0) : vendors[idx].credit_days,
+      };
+      await writeStore(VENDORS_KEY, VENDORS_FILE, vendors);
+      await logAudit(req, { action: 'EDIT', entity_type: 'vendor', entity_id: vendors[idx].id, label: `Edited ${vendors[idx].name}`, details: `${vendors[idx].type} · ${vendors[idx].city || ''}` });
+      return NextResponse.json({ success: true, vendor: vendors[idx] });
+    }
+
+    if (type === 'fabric') {
+      const fabrics = await readStore<any[]>(FABRICS_KEY, FABRICS_FILE, []);
+      const idx = fabrics.findIndex((f) => f.id === body.id);
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Fabric not found' }, { status: 404 });
+      const qty = body.qty !== undefined ? Math.max(0, Number(body.qty) || 0) : fabrics[idx].qty;
+      const rate = body.rate !== undefined ? Math.max(0, Number(body.rate) || 0) : fabrics[idx].rate;
+      fabrics[idx] = {
+        ...fabrics[idx],
+        bill_no: body.bill_no !== undefined ? String(body.bill_no).trim() : fabrics[idx].bill_no,
+        date: body.date || fabrics[idx].date,
+        fabric_name: body.fabric_name !== undefined ? String(body.fabric_name).trim() : fabrics[idx].fabric_name,
+        gsm: body.gsm !== undefined ? String(body.gsm).trim() : fabrics[idx].gsm,
+        color: body.color !== undefined ? String(body.color).trim() : fabrics[idx].color,
+        unit: body.unit ?? fabrics[idx].unit,
+        qty,
+        rate,
+        total_amount: Number((qty * rate).toFixed(2)),
+        notes: body.notes !== undefined ? String(body.notes).trim() : fabrics[idx].notes,
+      };
+      await writeStore(FABRICS_KEY, FABRICS_FILE, fabrics);
+      await logAudit(req, { action: 'EDIT', entity_type: 'fabric', entity_id: fabrics[idx].id, label: `Edited ${fabrics[idx].fabric_name}`, details: `${qty} ${fabrics[idx].unit} @ ₹${rate}` });
+      return NextResponse.json({ success: true, fabric: fabrics[idx] });
+    }
+
+    if (type === 'material') {
+      const materials = await readStore<any[]>(MATERIALS_KEY, MATERIALS_FILE, []);
+      const idx = materials.findIndex((m) => m.id === body.id);
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Material not found' }, { status: 404 });
+      const qty = body.qty !== undefined ? Math.max(0, Number(body.qty) || 0) : materials[idx].qty;
+      const rate = body.rate !== undefined ? Math.max(0, Number(body.rate) || 0) : materials[idx].rate;
+      materials[idx] = {
+        ...materials[idx],
+        bill_no: body.bill_no !== undefined ? String(body.bill_no).trim() : materials[idx].bill_no,
+        date: body.date || materials[idx].date,
+        category: body.category ?? materials[idx].category,
+        item_name: body.item_name !== undefined ? String(body.item_name).trim() : materials[idx].item_name,
+        unit: body.unit ?? materials[idx].unit,
+        qty,
+        rate,
+        total_amount: Number((qty * rate).toFixed(2)),
+        notes: body.notes !== undefined ? String(body.notes).trim() : materials[idx].notes,
+      };
+      await writeStore(MATERIALS_KEY, MATERIALS_FILE, materials);
+      await logAudit(req, { action: 'EDIT', entity_type: 'material', entity_id: materials[idx].id, label: `Edited ${materials[idx].item_name}`, details: `${qty} ${materials[idx].unit} @ ₹${rate}` });
+      return NextResponse.json({ success: true, material: materials[idx] });
+    }
+
+    return NextResponse.json({ success: false, error: 'Invalid edit type' }, { status: 400 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   const auth = requireAuth(req, { requireDelete: true });
   if (auth.errorResponse) return auth.errorResponse;

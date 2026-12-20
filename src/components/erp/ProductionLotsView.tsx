@@ -12,6 +12,7 @@ import {
   Printer,
   GitBranch,
   Users,
+  Edit3,
 } from 'lucide-react';
 import {
   Article,
@@ -75,6 +76,35 @@ export default function ProductionLotsView({
   const [splitNotes, setSplitNotes] = useState('');
   const [selectedNos, setSelectedNos] = useState<number[]>([]);
   const [deletingLotNo, setDeletingLotNo] = useState<number | null>(null);
+  const [editLotTarget, setEditLotTarget] = useState<ProductionLot | null>(null);
+  const [elDate, setElDate] = useState('');
+  const [elQty, setElQty] = useState('');
+  const [elSizes, setElSizes] = useState('');
+  const [elNotes, setElNotes] = useState('');
+
+  const handleSaveEditLot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editLotTarget) return;
+    const res = await fetch('/api/erp/lots', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lot_no: editLotTarget.lot_no,
+        date: elDate,
+        issued_qty: Number(elQty) || 1,
+        sizes: elSizes,
+        notes: elNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Updated Lot #${editLotTarget.lot_no}`);
+      setEditLotTarget(null);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to update lot');
+    }
+  };
 
   // Print Lot Barcode Card
   const [printLot, setPrintLot] = useState<ProductionLot | null>(null);
@@ -409,6 +439,19 @@ export default function ProductionLotsView({
                     <GitBranch className="w-3.5 h-3.5" /> Split Lot
                   </button>
                 )}
+                <button
+                  onClick={() => {
+                    setEditLotTarget(lot);
+                    setElDate(lot.date || '');
+                    setElQty(String(lot.issued_qty));
+                    setElSizes(lot.sizes || '');
+                    setElNotes(lot.notes || '');
+                  }}
+                  title="Edit Lot"
+                  className="p-1.5 rounded-lg border text-indigo-600 hover:bg-indigo-50"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
                 <button
                   onClick={() => setPrintLot(lot)}
                   className="px-2.5 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
@@ -865,6 +908,42 @@ export default function ProductionLotsView({
           </div>
         );
       })()}
+
+      {/* EDIT LOT MODAL */}
+      {editLotTarget && (
+        <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Edit Lot #{editLotTarget.lot_no}</span>
+              <button onClick={() => setEditLotTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveEditLot} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold block mb-1">Issue Date</label>
+                  <input type="date" value={elDate} onChange={(e) => setElDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Issued Qty (pcs)</label>
+                  <input type="number" min={1} required value={elQty} onChange={(e) => setElQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Sizes</label>
+                <input value={elSizes} onChange={(e) => setElSizes(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Notes</label>
+                <input value={elNotes} onChange={(e) => setElNotes(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setEditLotTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* SPLIT LOT MODAL */}
       {splitTarget && (

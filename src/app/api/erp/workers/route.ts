@@ -80,6 +80,37 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
+  try {
+    const body = await req.json();
+    const workers = await readStore<any[]>(WORKERS_KEY, WORKERS_FILE, []);
+    const idx = workers.findIndex((w) => w.id === body.id);
+    if (idx === -1) return NextResponse.json({ success: false, error: 'Worker not found' }, { status: 404 });
+
+    workers[idx] = {
+      ...workers[idx],
+      name: body.name !== undefined ? String(body.name).trim() : workers[idx].name,
+      stage: body.stage ?? workers[idx].stage,
+      phone: body.phone !== undefined ? String(body.phone).trim() : workers[idx].phone,
+      city: body.city !== undefined ? String(body.city).trim() : workers[idx].city,
+      default_rate: body.default_rate !== undefined ? Math.max(0, Number(body.default_rate) || 0) : workers[idx].default_rate,
+    };
+    await writeStore(WORKERS_KEY, WORKERS_FILE, workers);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'worker',
+      entity_id: workers[idx].id,
+      label: `Edited Worker ${workers[idx].name}`,
+      details: `${workers[idx].stage} · ₹${workers[idx].default_rate}/pc`,
+    });
+    return NextResponse.json({ success: true, worker: workers[idx] });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   const auth = requireAuth(req, { requireDelete: true });
   if (auth.errorResponse) return auth.errorResponse;

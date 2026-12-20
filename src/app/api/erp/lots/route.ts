@@ -526,6 +526,37 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  const auth = requireAuth(req, { requireEdit: true });
+  if (auth.errorResponse) return auth.errorResponse;
+  try {
+    const body = await req.json();
+    const lots = await readStore<any[]>(LOTS_KEY, LOTS_FILE, []);
+    const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
+    if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
+
+    const nextQty = body.issued_qty !== undefined ? Math.max(1, Number(body.issued_qty) || 1) : lots[idx].issued_qty;
+    lots[idx] = computeLotCostsAndShortage({
+      ...lots[idx],
+      date: body.date || lots[idx].date,
+      issued_qty: nextQty,
+      sizes: body.sizes !== undefined ? String(body.sizes).trim() : lots[idx].sizes,
+      notes: body.notes !== undefined ? String(body.notes).trim() : lots[idx].notes,
+    });
+    await writeStore(LOTS_KEY, LOTS_FILE, lots);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'lot',
+      entity_id: lots[idx].lot_no,
+      label: `Edited Lot #${lots[idx].lot_no} (${lots[idx].article_code})`,
+      details: `Issued: ${nextQty} pcs · Date: ${lots[idx].date}`,
+    });
+    return NextResponse.json({ success: true, lot: lots[idx] });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   const auth = requireAuth(req, { requireDelete: true });
   if (auth.errorResponse) return auth.errorResponse;
