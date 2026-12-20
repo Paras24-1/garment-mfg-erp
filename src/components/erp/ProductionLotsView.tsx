@@ -815,6 +815,7 @@ export default function ProductionLotsView({
         const shortPct = stageMaxQty > 0 ? ((shortQ / stageMaxQty) * 100).toFixed(2) : '0.00';
         const totalMultiWage = stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0) * (Number(r.rate_per_pc) || 0), 0);
         const exceedsLimit = outQ > stageMaxQty;
+        const missingWorker = stWorkers.length > 0 ? stWorkers.some((r) => !r.worker_id) : !stWorkerId;
 
         return (
           <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm overflow-y-auto">
@@ -970,6 +971,17 @@ export default function ProductionLotsView({
                   </>
                 )}
 
+                {missingWorker && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                    <span>
+                      {list.length === 0
+                        ? `No ${stage.label} worker found. Add one in Stage Worker Accounts first.`
+                        : `Please select a ${stage.label} worker before assigning or completing.`}
+                    </span>
+                  </div>
+                )}
+
                 {exceedsLimit && (
                   <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 font-bold flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1000,7 +1012,7 @@ export default function ProductionLotsView({
                   )}
                   <button
                     type="button"
-                    disabled={exceedsLimit}
+                    disabled={exceedsLimit || missingWorker}
                     onClick={() => handleStageSubmit('assign')}
                     className="flex-1 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 font-bold disabled:opacity-40"
                   >
@@ -1008,7 +1020,7 @@ export default function ProductionLotsView({
                   </button>
                   <button
                     type="button"
-                    disabled={exceedsLimit}
+                    disabled={exceedsLimit || missingWorker}
                     onClick={() => handleStageSubmit('complete')}
                     className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-40"
                   >

@@ -415,6 +415,7 @@ export async function POST(req: Request) {
       }
 
       // mode === 'complete'
+      if (!workerId) return NextResponse.json({ success: false, error: 'Please select a Worker / Karigar before completing this stage' }, { status: 400 });
       const outputQty = Math.max(0, Number(body.output_qty) || 0);
       const rejectionQty = Math.max(0, Number(body.rejection_qty) || 0);
       if (outputQty + rejectionQty > inputQty) {
