@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Trash2, IndianRupee, X, Edit3 } from 'lucide-react';
+import { Plus, Trash2, IndianRupee, X, Edit3, BookOpen, Download, Printer } from 'lucide-react';
 import { STAGE_DEFINITIONS, StageKey, Worker } from '@/types/erp';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 import { downloadCsv } from '@/lib/exportCsv';
@@ -9,6 +9,7 @@ import { downloadCsv } from '@/lib/exportCsv';
 export default function WorkersAccountsView({
   workers,
   workerPayments,
+  lots = [],
   canDelete,
   canPay,
   onRefresh,
@@ -16,6 +17,7 @@ export default function WorkersAccountsView({
 }: {
   workers: Worker[];
   workerPayments: any[];
+  lots?: any[];
   canDelete: boolean;
   canPay: boolean;
   onRefresh: () => Promise<void>;
@@ -36,6 +38,7 @@ export default function WorkersAccountsView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editWorkerId, setEditWorkerId] = useState<string | null>(null);
+  const [passbookWorker, setPassbookWorker] = useState<Worker | null>(null);
 
   const handleAddWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,6 +221,13 @@ export default function WorkersAccountsView({
                     <td className="px-4 py-3 text-right text-emerald-600 font-semibold">₹{(w.total_paid || 0).toLocaleString('en-IN')}</td>
                     <td className="px-4 py-3 text-right font-black text-rose-600">₹{(w.balance_due || 0).toLocaleString('en-IN')}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        onClick={() => setPassbookWorker(w)}
+                        title="Open Worker Passbook"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold inline-flex items-center gap-1"
+                      >
+                        <BookOpen className="w-3 h-3" /> Passbook
+                      </button>
                       {canPay && (
                         <button
                           onClick={() => { setPayTarget(w); setPayAmt(String(Math.max(0, w.balance_due || 0))); }}
@@ -349,6 +359,145 @@ export default function WorkersAccountsView({
           </div>
         </div>
       )}
+
+      {/* WORKER PASSBOOK MODAL */}
+      {passbookWorker && (() => {
+        const entries: Array<{ date: string; ref: string; particulars: string; credit: number; debit: number }> = [];
+        for (const lot of lots) {
+          for (const st of lot.stages || []) {
+            if (st.status !== 'completed') continue;
+            if (Array.isArray(st.workers) && st.workers.length > 0) {
+              const hit = st.workers.find((wa: any) => wa.worker_id === passbookWorker.id);
+              if (hit) {
+                entries.push({
+                  date: String(st.date_out || lot.date || '').slice(0, 10),
+                  ref: `LOT #${lot.lot_no}`,
+                  particulars: `${lot.article_code} · ${st.label} (${hit.output_qty} pcs @ ₹${hit.rate_per_pc})`,
+                  credit: Number(hit.wage_amount) || 0,
+                  debit: 0,
+                });
+              }
+            } else if (st.worker_id === passbookWorker.id) {
+              entries.push({
+                date: String(st.date_out || lot.date || '').slice(0, 10),
+                ref: `LOT #${lot.lot_no}`,
+                particulars: `${lot.article_code} · ${st.label} (${st.output_qty} pcs @ ₹${st.rate_per_pc})`,
+                credit: Number(st.wage_amount) || 0,
+                debit: 0,
+              });
+            }
+          }
+        }
+        for (const p of workerPayments) {
+          if (p.worker_id === passbookWorker.id) {
+            entries.push({
+              date: String(p.date || '').slice(0, 10),
+              ref: p.id,
+              particulars: `Payment (${p.mode})${p.notes ? ` · ${p.notes}` : ''}`,
+              credit: 0,
+              debit: Number(p.amount) || 0,
+            });
+          }
+        }
+        entries.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        let running = 0;
+        const rowsWithBal = entries.map((e) => {
+          running += e.credit - e.debit;
+          return { ...e, balance: running };
+        });
+
+        return (
+          <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between print:hidden">
+                <div>
+                  <div className="text-sm font-black flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-emerald-400" /> Worker Passbook — {passbookWorker.name}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {passbookWorker.id} · {STAGE_DEFINITIONS.find((s) => s.key === passbookWorker.stage)?.label || passbookWorker.stage}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      downloadCsv(
+                        `passbook-${passbookWorker.name}-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Date', 'Ref', 'Particulars', 'Earned (Credit)', 'Paid (Debit)', 'Balance'],
+                        rowsWithBal.map((r) => [r.date, r.ref, r.particulars, r.credit, r.debit, r.balance])
+                      );
+                      onToast('Passbook CSV exported!');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-400" /> CSV
+                  </button>
+                  <button
+                    onClick={() => window.print()}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
+                  </button>
+                  <button onClick={() => setPassbookWorker(null)} className="p-1 text-slate-400 hover:text-white">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs text-center">
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Total Earned</div>
+                  <div className="text-base font-black text-slate-900">₹{(passbookWorker.total_earned || 0).toLocaleString('en-IN')}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Total Paid</div>
+                  <div className="text-base font-black text-emerald-600">₹{(passbookWorker.total_paid || 0).toLocaleString('en-IN')}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Balance Due</div>
+                  <div className="text-base font-black text-rose-600">₹{(passbookWorker.balance_due || 0).toLocaleString('en-IN')}</div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+                      <th className="px-4 py-2.5 text-left">Date</th>
+                      <th className="px-4 py-2.5 text-left">Ref</th>
+                      <th className="px-4 py-2.5 text-left">Particulars</th>
+                      <th className="px-4 py-2.5 text-right">Earned (+)</th>
+                      <th className="px-4 py-2.5 text-right">Paid (-)</th>
+                      <th className="px-4 py-2.5 text-right">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rowsWithBal.map((r, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{r.date || '—'}</td>
+                        <td className="px-4 py-2.5 font-mono font-bold text-indigo-700 whitespace-nowrap">{r.ref}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-800">{r.particulars}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-emerald-700">
+                          {r.credit > 0 ? `+₹${r.credit.toLocaleString('en-IN')}` : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-rose-600">
+                          {r.debit > 0 ? `-₹${r.debit.toLocaleString('en-IN')}` : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-black text-slate-900">
+                          ₹{r.balance.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                    {rowsWithBal.length === 0 && (
+                      <tr><td colSpan={6} className="p-8 text-center text-slate-400">No lot wages or payments recorded for {passbookWorker.name} yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

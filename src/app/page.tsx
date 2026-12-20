@@ -469,6 +469,7 @@ function ErpShell() {
                 <WorkersAccountsView
                   workers={data.workers}
                   workerPayments={data.workerPayments}
+                  lots={data.lots}
                   canDelete={canDelete}
                   canPay={canPay}
                   onRefresh={fetchData}
