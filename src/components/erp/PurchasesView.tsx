@@ -27,7 +27,7 @@ export default function PurchasesView({
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<'fabric' | 'material' | 'vendors'>('fabric');
+  const [subTab, setSubTab] = useState<'all' | 'fabric' | 'material' | 'vendors'>('all');
   const [saving, setSaving] = useState(false);
 
   // Add Vendor Modal
@@ -119,8 +119,49 @@ export default function PurchasesView({
     }
   };
 
+  const allPurchases = [
+    ...fabrics.map((f) => ({
+      kind: 'fabric' as const,
+      id: f.id,
+      date: f.date,
+      bill_no: f.bill_no,
+      vendor_id: f.vendor_id,
+      vendor_name: f.vendor_name,
+      category: 'Fabric',
+      item_label: `${f.fabric_name}${f.color ? ` (${f.color})` : ''}${f.gsm ? ` · ${f.gsm}` : ''}`,
+      qty: f.qty,
+      remaining_qty: f.remaining_qty,
+      unit: f.unit,
+      rate: f.rate,
+      total_amount: f.total_amount,
+      raw: f,
+    })),
+    ...materials.map((m) => ({
+      kind: 'material' as const,
+      id: m.id,
+      date: m.date,
+      bill_no: m.bill_no,
+      vendor_id: m.vendor_id,
+      vendor_name: m.vendor_name,
+      category: m.category || 'Raw Material',
+      item_label: m.item_name,
+      qty: m.qty,
+      remaining_qty: m.remaining_qty,
+      unit: m.unit,
+      rate: m.rate,
+      total_amount: m.total_amount,
+      raw: m,
+    })),
+  ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
   const handleExportCsv = () => {
-    if (subTab === 'fabric') {
+    if (subTab === 'all') {
+      downloadCsv(
+        `all-purchases-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Type', 'ID', 'Date', 'Bill No', 'Vendor', 'Category', 'Item', 'Purchased', 'Remaining', 'Unit', 'Rate', 'Total Bill'],
+        allPurchases.map((p) => [p.kind === 'fabric' ? 'Fabric' : 'Raw Material', p.id, p.date, p.bill_no, p.vendor_name, p.category, p.item_label, p.qty, p.remaining_qty, p.unit, p.rate, p.total_amount])
+      );
+    } else if (subTab === 'fabric') {
       downloadCsv(
         `fabric-purchases-${new Date().toISOString().slice(0, 10)}.csv`,
         ['ID', 'Date', 'Bill No', 'Vendor', 'Fabric', 'GSM', 'Color', 'Purchased', 'Remaining', 'Unit', 'Rate', 'Total Bill', 'Status'],
@@ -316,13 +357,23 @@ export default function PurchasesView({
     }
   };
 
-  const activeList = subTab === 'fabric' ? fabrics : subTab === 'material' ? materials : vendors;
+  const activeList = subTab === 'all' ? allPurchases : subTab === 'fabric' ? fabrics : subTab === 'material' ? materials : vendors;
   const handleBulkDelete = async () => {
-    const delType = subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor';
-    for (const id of selectedIds) {
-      await fetch(`/api/erp/purchases?type=${delType}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (subTab === 'all') {
+      for (const id of selectedIds) {
+        const item = allPurchases.find((p) => p.id === id);
+        if (item) {
+          await fetch(`/api/erp/purchases?type=${item.kind}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        }
+      }
+      onToast(`Moved ${selectedIds.length} purchase(s) to Trash`);
+    } else {
+      const delType = subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor';
+      for (const id of selectedIds) {
+        await fetch(`/api/erp/purchases?type=${delType}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      }
+      onToast(`Moved ${selectedIds.length} ${delType}(s) to Trash`);
     }
-    onToast(`Moved ${selectedIds.length} ${delType}(s) to Trash`);
     setSelectedIds([]);
     await onRefresh();
   };
@@ -332,6 +383,14 @@ export default function PurchasesView({
       {/* Sub-tabs & Action Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => { setSubTab('all'); setSelectedIds([]); }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subTab === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
+            }`}
+          >
+            All Purchases ({allPurchases.length})
+          </button>
           <button
             onClick={() => { setSubTab('fabric'); setSelectedIds([]); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
@@ -409,7 +468,7 @@ export default function PurchasesView({
 
       <BulkActionBar
         count={selectedIds.length}
-        itemLabel={subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor'}
+        itemLabel={subTab === 'all' ? 'purchase' : subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor'}
         canDelete={canDelete}
         totalCount={activeList.length}
         allSelected={selectedIds.length === activeList.length && activeList.length > 0}
@@ -418,6 +477,102 @@ export default function PurchasesView({
         onExportSelected={handleExportCsv}
         onBulkDelete={handleBulkDelete}
       />
+
+      {/* ALL PURCHASES TABLE */}
+      {subTab === 'all' && (
+        <div className="rounded-2xl border bg-white overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <th className="px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={allPurchases.length > 0 && selectedIds.length === allPurchases.length}
+                      onChange={() => setSelectedIds(selectedIds.length === allPurchases.length ? [] : allPurchases.map((p) => p.id))}
+                      className="w-3.5 h-3.5 accent-indigo-600"
+                    />
+                  </th>
+                  <th className="px-4 py-3 text-left">Type</th>
+                  <th className="px-4 py-3 text-left">ID / Date</th>
+                  <th className="px-4 py-3 text-left">Vendor</th>
+                  <th className="px-4 py-3 text-left">Item</th>
+                  <th className="px-4 py-3 text-right">Purchased</th>
+                  <th className="px-4 py-3 text-right">Remaining</th>
+                  <th className="px-4 py-3 text-right">Rate</th>
+                  <th className="px-4 py-3 text-right">Total Bill</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {allPurchases.map((p) => (
+                  <tr key={`${p.kind}-${p.id}`} className={deletingId === p.id ? 'erp-deleting' : selectedIds.includes(p.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50/70'}>
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(p.id)}
+                        onChange={() => setSelectedIds((prev) => (prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        p.kind === 'fabric' ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'
+                      }`}>
+                        {p.kind === 'fabric' ? 'Fabric' : p.category}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-mono font-bold text-indigo-700">{p.id}</div>
+                      <div className="text-[11px] text-slate-400">{p.date}{p.bill_no ? ` · ${p.bill_no}` : ''}</div>
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-slate-700">{p.vendor_name}</td>
+                    <td className="px-4 py-3 font-bold text-slate-900">{p.item_label}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{p.qty} {p.unit}</td>
+                    <td className="px-4 py-3 text-right font-black text-emerald-600">{p.remaining_qty} {p.unit}</td>
+                    <td className="px-4 py-3 text-right">₹{p.rate}</td>
+                    <td className="px-4 py-3 text-right font-bold">₹{Number(p.total_amount || 0).toLocaleString('en-IN')}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      {canPay && (
+                        <button
+                          onClick={() => openPayForBill(p.vendor_id, p.total_amount, `Against ${p.bill_no || p.id} (${p.item_label})`)}
+                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                          title="Pay Vendor"
+                        >
+                          <IndianRupee className="w-3 h-3" /> Pay
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          if (p.kind === 'fabric') {
+                            const f = p.raw;
+                            setEditItem({ type: 'fabric', data: { id: f.id, bill_no: f.bill_no, date: f.date, fabric_name: f.fabric_name, gsm: f.gsm, color: f.color, unit: f.unit, qty: f.qty, rate: f.rate, notes: f.notes } });
+                          } else {
+                            const m = p.raw;
+                            setEditItem({ type: 'material', data: { id: m.id, bill_no: m.bill_no, date: m.date, category: m.category, item_name: m.item_name, unit: m.unit, qty: m.qty, rate: m.rate, notes: m.notes } });
+                          }
+                        }}
+                        title="Edit"
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      {canDelete && (
+                        <button onClick={() => handleDelete(p.kind, p.id, p.item_label)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {allPurchases.length === 0 && (
+                  <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No purchases yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* FABRIC TABLE */}
       {subTab === 'fabric' && (
