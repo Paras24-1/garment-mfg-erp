@@ -13,6 +13,7 @@ import {
   GitBranch,
   Users,
   Edit3,
+  Box,
 } from 'lucide-react';
 import {
   Article,
@@ -81,6 +82,31 @@ export default function ProductionLotsView({
   const [elQty, setElQty] = useState('');
   const [elSizes, setElSizes] = useState('');
   const [elNotes, setElNotes] = useState('');
+  const [addMatLot, setAddMatLot] = useState<ProductionLot | null>(null);
+  const [extraMatRows, setExtraMatRows] = useState<Array<{ material_id: string; qty: string }>>([]);
+
+  const handleSaveExtraMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addMatLot) return;
+    const res = await fetch('/api/erp/lots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add_lot_material',
+        lot_no: addMatLot.lot_no,
+        items: extraMatRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Added raw material(s) to Lot #${addMatLot.lot_no}`);
+      setAddMatLot(null);
+      setExtraMatRows([]);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to add raw material');
+    }
+  };
 
   const handleSaveEditLot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -424,9 +450,31 @@ export default function ProductionLotsView({
                     </span>
                   )}
                 </div>
+                {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {lot.materials_used.map((m, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                        {m.category}: {m.item_name} ({m.qty} {m.unit})
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  onClick={() => {
+                    if (inStockMaterials.length === 0) {
+                      onToast('Add Raw Materials in Fabric & Raw Materials first');
+                      return;
+                    }
+                    setAddMatLot(lot);
+                    setExtraMatRows([{ material_id: inStockMaterials[0]?.id || '', qty: '' }]);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1"
+                >
+                  <Box className="w-3.5 h-3.5" /> + Raw Material
+                </button>
                 {lot.status !== 'completed' && lot.issued_qty > 1 && (
                   <button
                     onClick={() => {
@@ -908,6 +956,61 @@ export default function ProductionLotsView({
           </div>
         );
       })()}
+
+      {/* ADD RAW MATERIAL TO EXISTING LOT MODAL */}
+      {addMatLot && (
+        <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Add Raw Material — Lot #{addMatLot.lot_no}</span>
+              <button onClick={() => setAddMatLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveExtraMaterial} className="p-5 space-y-3 text-xs">
+              <div className="text-[11px] text-slate-500">
+                Attach Packing Boxes, Buttons, Zips, Labels, etc. to <b>{addMatLot.article_code}</b> ({addMatLot.issued_qty} pcs). Cost/pc updates automatically.
+              </div>
+              {extraMatRows.map((row, idx) => (
+                <div key={idx} className="grid grid-cols-5 gap-2 items-center">
+                  <select
+                    required
+                    value={row.material_id}
+                    onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value } : r)))}
+                    className="col-span-3 px-2.5 py-2 rounded-xl border bg-white font-bold"
+                  >
+                    <option value="">— Select Trim / Material —</option>
+                    {inStockMaterials.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.category}: {m.item_name} ({m.remaining_qty} {m.unit} left · ₹{m.rate})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    required
+                    value={row.qty}
+                    onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                    placeholder="Qty"
+                    className="col-span-2 px-2.5 py-2 rounded-xl border font-bold"
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setExtraMatRows((p) => [...p, { material_id: inStockMaterials[0]?.id || '', qty: '' }])}
+                className="text-xs font-bold text-amber-700 hover:underline"
+              >
+                + Add Another Material Row
+              </button>
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setAddMatLot(null)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-amber-600 text-white font-bold">Attach to Lot</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* EDIT LOT MODAL */}
       {editLotTarget && (

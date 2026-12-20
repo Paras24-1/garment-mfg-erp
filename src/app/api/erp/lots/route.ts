@@ -520,6 +520,62 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, lot: childLot });
     }
 
+    if (action === 'add_lot_material') {
+      const [lots, materials] = await Promise.all([
+        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
+        readStore<any[]>('mfg:materials', 'materials.json', []),
+      ]);
+      const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
+
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const added: any[] = [];
+      for (const item of rawItems) {
+        const mat = materials.find((m) => m.id === item.material_id);
+        const qty = Number(item.qty) || 0;
+        if (!mat || qty <= 0) continue;
+        added.push({
+          material_id: mat.id,
+          item_name: mat.item_name,
+          category: mat.category,
+          unit: mat.unit,
+          qty,
+          rate: Number(mat.rate) || 0,
+          cost: Number((qty * (Number(mat.rate) || 0)).toFixed(2)),
+        });
+      }
+      if (added.length === 0) {
+        return NextResponse.json({ success: false, error: 'Select at least 1 raw material with qty > 0' }, { status: 400 });
+      }
+
+      const lot = lots[idx];
+      const existing = Array.isArray(lot.materials_used) ? [...lot.materials_used] : [];
+      for (const a of added) {
+        const prevIdx = existing.findIndex((x) => x.material_id === a.material_id);
+        if (prevIdx !== -1) {
+          const nextQty = Number((Number(existing[prevIdx].qty) + a.qty).toFixed(2));
+          existing[prevIdx] = {
+            ...existing[prevIdx],
+            qty: nextQty,
+            cost: Number((nextQty * (Number(existing[prevIdx].rate) || a.rate)).toFixed(2)),
+          };
+        } else {
+          existing.push(a);
+        }
+      }
+      lot.materials_used = existing;
+      lots[idx] = computeLotCostsAndShortage(lot);
+      await writeStore(LOTS_KEY, LOTS_FILE, lots);
+      await logAudit(req, {
+        action: 'EDIT',
+        entity_type: 'lot',
+        entity_id: lot.lot_no,
+        label: `Added Raw Material to Lot #${lot.lot_no}`,
+        details: added.map((a) => `${a.item_name} (${a.qty} ${a.unit})`).join(', '),
+      });
+      return NextResponse.json({ success: true, lot: lots[idx] });
+    }
+
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
