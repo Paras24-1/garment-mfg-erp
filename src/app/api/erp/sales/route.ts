@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { readStore, writeStore } from '@/lib/storage';
+import { readStore, readStoresBatch, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
 import { requireAuth } from '@/lib/session';
 
@@ -49,12 +49,20 @@ export async function POST(req: Request) {
     }
 
     if (action === 'create_invoice') {
-      const [customers, sales, articles, lots] = await Promise.all([
-        readStore<any[]>(CUST_KEY, CUST_FILE, []),
-        readStore<any[]>(SALES_KEY, SALES_FILE, []),
-        readStore<any[]>('mfg:articles', 'articles.json', []),
-        readStore<any[]>('mfg:lots', 'lots.json', []),
+      const storeMap = await readStoresBatch([
+        { key: CUST_KEY, fileName: CUST_FILE, defaultVal: [] },
+        { key: SALES_KEY, fileName: SALES_FILE, defaultVal: [] },
+        { key: 'mfg:articles', fileName: 'articles.json', defaultVal: [] },
+        { key: 'mfg:lots', fileName: 'lots.json', defaultVal: [] },
+        { key: 'mfg:warehouse_entries', fileName: 'warehouse_entries.json', defaultVal: [] },
+        { key: SRET_KEY, fileName: SRET_FILE, defaultVal: [] },
       ]);
+      const customers: any[] = storeMap[CUST_KEY] || [];
+      const sales: any[] = storeMap[SALES_KEY] || [];
+      const articles: any[] = storeMap['mfg:articles'] || [];
+      const lots: any[] = storeMap['mfg:lots'] || [];
+      const warehouseEntries: any[] = storeMap['mfg:warehouse_entries'] || [];
+      const salesReturns: any[] = storeMap[SRET_KEY] || [];
 
       const customer = customers.find((c) => c.id === body.customer_id);
       if (!customer) return NextResponse.json({ success: false, error: 'Please select a Customer' }, { status: 400 });
@@ -69,12 +77,17 @@ export async function POST(req: Request) {
         const rate = Math.max(0, Number(it.rate ?? art?.wholesale_rate) || 0);
         if (!art) return NextResponse.json({ success: false, error: 'Article not found' }, { status: 400 });
 
-        const produced = lots
+        const lotProduced = lots
           .filter((l) => (l.article_id === art.id || l.article_code === art.code) && (l.status === 'completed' || Number(l.final_packed_qty) > 0))
           .reduce((s, l) => s + (Number(l.final_packed_qty) || 0), 0);
-        const sold = sales
-          .reduce((s, inv) => s + (inv.items || []).filter((x: any) => x.article_id === art.id).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
-        const readyStock = Math.max(0, produced - sold);
+        const directAdded = warehouseEntries
+          .filter((we) => we.article_id === art.id || we.article_code === art.code)
+          .reduce((s, we) => s + (Number(we.qty) || 0), 0);
+        const grossSold = sales
+          .reduce((s, inv) => s + (inv.items || []).filter((x: any) => x.article_id === art.id || x.article_code === art.code).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
+        const returnedQty = salesReturns
+          .reduce((s, sr) => s + (sr.items || []).filter((x: any) => x.article_id === art.id || x.article_code === art.code).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
+        const readyStock = Math.max(0, lotProduced + directAdded - Math.max(0, grossSold - returnedQty));
 
         if (qty > readyStock) {
           return NextResponse.json(
