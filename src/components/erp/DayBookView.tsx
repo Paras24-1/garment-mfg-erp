@@ -7,8 +7,8 @@ import { downloadCsv } from '@/lib/exportCsv';
 interface DayBookRow {
   id: string;
   date: string;
-  type: 'Customer Receipt' | 'Sales Invoice' | 'Vendor Payment' | 'Worker Payment' | 'Fabric Purchase' | 'Material Purchase';
-  flow: 'inflow' | 'outflow' | 'sale' | 'purchase';
+  type: 'Customer Receipt' | 'Sales Invoice' | 'Vendor Payment' | 'Worker Payment' | 'Fabric Purchase' | 'Material Purchase' | 'Fabric GR' | 'Sales Return';
+  flow: 'inflow' | 'outflow' | 'sale' | 'purchase' | 'return';
   party: string;
   ref: string;
   mode: string;
@@ -23,6 +23,8 @@ export default function DayBookView({
   workerPayments,
   sales,
   customerPayments,
+  fabricGr = [],
+  salesReturns = [],
 }: {
   fabrics: any[];
   materials: any[];
@@ -30,9 +32,11 @@ export default function DayBookView({
   workerPayments: any[];
   sales: any[];
   customerPayments: any[];
+  fabricGr?: any[];
+  salesReturns?: any[];
 }) {
   const [dateFilter, setDateFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'inflow' | 'outflow' | 'sale' | 'purchase'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'inflow' | 'outflow' | 'sale' | 'purchase' | 'return'>('all');
   const [search, setSearch] = useState('');
 
   const rows = useMemo<DayBookRow[]>(() => {
@@ -116,9 +120,35 @@ export default function DayBookView({
         notes: `${m.category}: ${m.item_name}`,
       });
     }
+    for (const g of fabricGr) {
+      out.push({
+        id: `fgr-${g.id}`,
+        date: String(g.date || '').slice(0, 10),
+        type: 'Fabric GR',
+        flow: 'return',
+        party: g.vendor_name || 'Vendor',
+        ref: g.id,
+        mode: `-${g.qty} ${g.unit}`,
+        amount: Number(g.amount) || 0,
+        notes: `${g.fabric_name}${g.notes ? ` · ${g.notes}` : ''}`,
+      });
+    }
+    for (const sr of salesReturns) {
+      out.push({
+        id: `sr-${sr.id}`,
+        date: String(sr.date || '').slice(0, 10),
+        type: 'Sales Return',
+        flow: 'return',
+        party: sr.customer_name || 'Customer',
+        ref: sr.id,
+        mode: `+${sr.total_qty} pcs`,
+        amount: Number(sr.total_amount) || 0,
+        notes: sr.invoice_no ? `Against ${sr.invoice_no}` : sr.notes,
+      });
+    }
 
     return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  }, [fabrics, materials, vendorPayments, workerPayments, sales, customerPayments]);
+  }, [fabrics, materials, vendorPayments, workerPayments, sales, customerPayments, fabricGr, salesReturns]);
 
   const filtered = rows.filter((r) => {
     if (dateFilter && r.date !== dateFilter) return false;
@@ -209,6 +239,7 @@ export default function DayBookView({
           <option value="outflow">Payments (Outflow)</option>
           <option value="sale">Sales Invoices</option>
           <option value="purchase">Purchase Bills</option>
+          <option value="return">Fabric GR &amp; Sales Returns</option>
         </select>
         <input
           value={search}
@@ -245,7 +276,9 @@ export default function DayBookView({
                           ? 'bg-rose-100 text-rose-700'
                           : r.flow === 'sale'
                             ? 'bg-indigo-100 text-indigo-700'
-                            : 'bg-amber-100 text-amber-800'
+                            : r.flow === 'return'
+                              ? 'bg-purple-100 text-purple-700'
+                              : 'bg-amber-100 text-amber-800'
                     }`}>
                       {r.flow === 'inflow' && <ArrowDownLeft className="w-3 h-3" />}
                       {r.flow === 'outflow' && <ArrowUpRight className="w-3 h-3" />}

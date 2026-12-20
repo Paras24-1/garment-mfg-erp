@@ -441,6 +441,8 @@ function ErpShell() {
                   workerPayments={data.workerPayments}
                   sales={data.sales}
                   customerPayments={data.customerPayments}
+                  fabricGr={data.fabricGr || []}
+                  salesReturns={data.salesReturns || []}
                 />
               )}
               {activeTab === 'analytics' && (
