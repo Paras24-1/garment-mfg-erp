@@ -70,10 +70,12 @@ export default function ArticlesBarcodeView({
   const handleImagePick = (file: File | undefined) => {
     if (!file) return;
     const reader = new FileReader();
+    reader.onerror = () => onToast('Could not read image file');
     reader.onload = () => {
       const img = new Image();
+      img.onerror = () => onToast('Unsupported image format — please use JPG or PNG');
       img.onload = () => {
-        const maxSide = 480;
+        const maxSide = 360;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
@@ -83,7 +85,7 @@ export default function ArticlesBarcodeView({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(img, 0, 0, w, h);
-          setImageData(canvas.toDataURL('image/jpeg', 0.78));
+          setImageData(canvas.toDataURL('image/jpeg', 0.72));
         }
       };
       img.src = String(reader.result || '');
@@ -99,6 +101,8 @@ export default function ArticlesBarcodeView({
       return;
     }
     setSaving(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
       const numericRates: Partial<Record<StageKey, number>> = {};
       STAGE_DEFINITIONS.filter((s) => selectedOps.includes(s.key)).forEach((s) => {
@@ -107,6 +111,7 @@ export default function ArticlesBarcodeView({
       const res = await fetch('/api/erp/articles', {
         method: editId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           ...(editId ? { id: editId } : { code }),
           name,
@@ -126,11 +131,14 @@ export default function ArticlesBarcodeView({
         setShowAdd(false);
         setEditId(null);
         setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setImageData(''); setStageRates({});
-        await onRefresh();
+        onRefresh().catch(() => {});
       } else {
         onToast(json.error || 'Failed to save article');
       }
+    } catch (err: any) {
+      onToast(err?.name === 'AbortError' ? 'Save timed out — please try again' : err?.message || 'Network error while saving');
     } finally {
+      clearTimeout(timer);
       setSaving(false);
     }
   };
