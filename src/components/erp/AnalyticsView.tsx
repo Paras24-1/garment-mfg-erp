@@ -31,7 +31,13 @@ export default function AnalyticsView({
 
   const completedLots = lots.filter((l) => l.status === 'completed' || (Number(l.final_packed_qty) || 0) > 0);
   const avgShortagePct = completedLots.length > 0
-    ? completedLots.reduce((s, l) => s + (Number(l.shortage_pct) || 0), 0) / completedLots.length
+    ? completedLots.reduce((s, l) => {
+        const pct = Number(l.total_shortage_pct ?? l.shortage_pct) || 0;
+        if (pct > 0) return s + pct;
+        const issued = Number(l.issued_qty) || 0;
+        const packed = Number(l.final_packed_qty) || 0;
+        return s + (issued > 0 && packed > 0 ? (Math.max(0, issued - packed) / issued) * 100 : 0);
+      }, 0) / completedLots.length
     : 0;
 
   // Product costing & margin
