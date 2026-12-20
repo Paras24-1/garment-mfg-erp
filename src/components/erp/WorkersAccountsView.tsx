@@ -24,7 +24,7 @@ export default function WorkersAccountsView({
   const [stageFilter, setStageFilter] = useState<'ALL' | StageKey>('ALL');
   const [showAdd, setShowAdd] = useState(false);
   const [wName, setWName] = useState('');
-  const [wStage, setWStage] = useState<StageKey>('stitching');
+  const [wStage, setWStage] = useState<StageKey | ''>('');
   const [wPhone, setWPhone] = useState('');
   const [wCity, setWCity] = useState('');
   const [wRate, setWRate] = useState('');
@@ -142,7 +142,7 @@ export default function WorkersAccountsView({
         <button
           onClick={() => {
             setEditWorkerId(null);
-            setWName(''); setWStage('stitching'); setWPhone(''); setWCity(''); setWRate('');
+            setWName(''); setWStage(''); setWPhone(''); setWCity(''); setWRate('');
             setShowAdd(true);
           }}
           className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
@@ -300,8 +300,9 @@ export default function WorkersAccountsView({
                 <input required value={wName} onChange={(e) => setWName(e.target.value)} placeholder="e.g. Ramesh Master" className="w-full px-3 py-2 rounded-xl border" />
               </div>
               <div>
-                <label className="font-semibold block mb-1">Stage / Department *</label>
-                <select value={wStage} onChange={(e) => setWStage(e.target.value as StageKey)} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                <label className="font-semibold block mb-1">Operation / Stage *</label>
+                <select required value={wStage} onChange={(e) => setWStage(e.target.value as StageKey | '')} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                  <option value="">— Select Operation / Stage * —</option>
                   {STAGE_DEFINITIONS.map((s) => (
                     <option key={s.key} value={s.key}>{s.label} ({s.roleLabel})</option>
                   ))}

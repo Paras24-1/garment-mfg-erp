@@ -798,8 +798,7 @@ export default function ProductionLotsView({
       {/* STAGE ADVANCE / COMPLETE / SKIP MODAL */}
       {stageTarget && (() => {
         const { lot, stage } = stageTarget;
-        const stageWorkers = workers.filter((w) => w.stage === stage.stage);
-        const list = stageWorkers.length > 0 ? stageWorkers : workers;
+        const list = workers.filter((w) => w.stage === stage.stage);
         const stIdx = lot.stages.findIndex((x) => x.stage === stage.stage);
         let stageMaxQty = Number(lot.issued_qty) || 0;
         for (let i = stIdx - 1; i >= 0; i--) {
@@ -880,7 +879,7 @@ export default function ProductionLotsView({
                             }}
                             className="flex-1 px-2.5 py-1.5 rounded-lg border bg-white font-bold"
                           >
-                            <option value="">— Select Worker #{idx + 1} —</option>
+                            <option value="">{list.length === 0 ? `No ${stage.label} worker added yet` : `— Select ${stage.label} #${idx + 1} —`}</option>
                             {list.map((w) => (
                               <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
                             ))}
@@ -950,7 +949,7 @@ export default function ProductionLotsView({
                         }}
                         className="w-full px-3 py-2 rounded-xl border bg-white font-bold"
                       >
-                        <option value="">— Select Worker / Unit —</option>
+                        <option value="">{list.length === 0 ? `No ${stage.label} worker added yet — add in Stage Worker Accounts` : `— Select ${stage.label} —`}</option>
                         {list.map((w) => (
                           <option key={w.id} value={w.id}>{w.name}</option>
                         ))}

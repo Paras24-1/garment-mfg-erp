@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
 import { requireAuth } from '@/lib/session';
+import { STAGE_DEFINITIONS } from '@/types/erp';
 
 const WORKERS_KEY = 'mfg:workers';
 const WORKERS_FILE = 'workers.json';
@@ -18,8 +19,11 @@ export async function POST(req: Request) {
     if (action === 'add_worker') {
       const workers = await readStore<any[]>(WORKERS_KEY, WORKERS_FILE, []);
       const name = String(body.name || '').trim();
-      const stage = String(body.stage || 'stitching');
+      const stage = String(body.stage || '').trim();
       if (!name) return NextResponse.json({ success: false, error: 'Worker name is required' }, { status: 400 });
+      if (!STAGE_DEFINITIONS.some((s) => s.key === stage)) {
+        return NextResponse.json({ success: false, error: 'Worker Operation / Stage is compulsory' }, { status: 400 });
+      }
       const nextNo = workers.reduce((m, w) => Math.max(m, Number(w.serial_no) || 0), 0) + 1;
       const worker = {
         id: `WRK-${String(nextNo).padStart(3, '0')}`,
@@ -89,6 +93,9 @@ export async function PATCH(req: Request) {
     const idx = workers.findIndex((w) => w.id === body.id);
     if (idx === -1) return NextResponse.json({ success: false, error: 'Worker not found' }, { status: 404 });
 
+    if (body.stage !== undefined && !STAGE_DEFINITIONS.some((s) => s.key === body.stage)) {
+      return NextResponse.json({ success: false, error: 'Worker Operation / Stage is compulsory' }, { status: 400 });
+    }
     workers[idx] = {
       ...workers[idx],
       name: body.name !== undefined ? String(body.name).trim() : workers[idx].name,
