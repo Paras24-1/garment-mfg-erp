@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, Printer, Trash2, X, QrCode } from 'lucide-react';
+import { Plus, Printer, Trash2, X, QrCode, ImagePlus } from 'lucide-react';
 import BarcodeSvg from '@/components/BarcodeSvg';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 import { downloadCsv } from '@/lib/exportCsv';
@@ -26,6 +26,7 @@ export default function ArticlesBarcodeView({
   const [stdFab, setStdFab] = useState('1.35');
   const [mrp, setMrp] = useState('');
   const [wholesaleRate, setWholesaleRate] = useState('');
+  const [imageData, setImageData] = useState('');
   const [stageRates, setStageRates] = useState<Partial<Record<StageKey, string>>>({});
   const [printArticle, setPrintArticle] = useState<Article | null>(null);
   const [labelCount, setLabelCount] = useState(6);
@@ -35,6 +36,30 @@ export default function ArticlesBarcodeView({
 
   const toggleSelect = (id: string) =>
     setSelectedIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  const handleImagePick = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 480;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          setImageData(canvas.toDataURL('image/jpeg', 0.78));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,6 +81,7 @@ export default function ArticlesBarcodeView({
           std_fabric_per_pc: Number(stdFab) || 0,
           mrp: Number(mrp) || 0,
           wholesale_rate: Number(wholesaleRate) || 0,
+          image: imageData || undefined,
           stage_rates: numericRates,
         }),
       });
@@ -63,7 +89,7 @@ export default function ArticlesBarcodeView({
       if (json.success) {
         onToast(`Saved Article ${json.article.code} (Barcode: ${json.article.barcode})`);
         setShowAdd(false);
-        setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setStageRates({});
+        setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setImageData(''); setStageRates({});
         await onRefresh();
       } else {
         onToast(json.error || 'Failed to save article');
@@ -163,6 +189,13 @@ export default function ArticlesBarcodeView({
                   onChange={() => toggleSelect(a.id)}
                   className="mt-1 w-4 h-4 rounded accent-indigo-600 cursor-pointer"
                 />
+                {a.image && (
+                  <img
+                    src={a.image}
+                    alt={a.name}
+                    className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                )}
                 <div>
                   <div className="text-[11px] font-mono font-black text-indigo-600">{a.code} · {a.category}</div>
                   <div className="text-sm font-black text-slate-900">{a.name}</div>
@@ -249,6 +282,37 @@ export default function ArticlesBarcodeView({
                 <div>
                   <label className="font-semibold block mb-1">MRP (₹/pc)</label>
                   <input type="number" value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 999" className="w-full px-3 py-2 rounded-xl border font-bold" />
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {imageData ? (
+                    <img src={imageData} alt="Preview" className="w-12 h-12 rounded-xl object-cover border shrink-0" />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                      <ImagePlus className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-800">Product Image (Optional)</div>
+                    <div className="text-[10px] text-slate-500 truncate">Upload photo or take camera snap</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {imageData && (
+                    <button type="button" onClick={() => setImageData('')} className="px-2.5 py-1.5 rounded-lg border text-rose-600 font-bold">
+                      Remove
+                    </button>
+                  )}
+                  <label className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer">
+                    {imageData ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleImagePick(e.target.files?.[0])}
+                    />
+                  </label>
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border space-y-2">

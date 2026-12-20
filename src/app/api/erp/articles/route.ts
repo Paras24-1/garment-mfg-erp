@@ -38,6 +38,7 @@ export async function POST(req: Request) {
       std_fabric_per_pc: Math.max(0, Number(body.std_fabric_per_pc) || 0),
       mrp: Math.max(0, Number(body.mrp) || 0),
       wholesale_rate: Math.max(0, Number(body.wholesale_rate) || 0),
+      image: body.image ? String(body.image) : undefined,
       stage_rates: body.stage_rates || {},
     };
     articles.unshift(article);
@@ -72,6 +73,7 @@ export async function PATCH(req: Request) {
       std_fabric_per_pc: body.std_fabric_per_pc !== undefined ? Number(body.std_fabric_per_pc) || 0 : articles[idx].std_fabric_per_pc,
       mrp: body.mrp !== undefined ? Number(body.mrp) || 0 : articles[idx].mrp,
       wholesale_rate: body.wholesale_rate !== undefined ? Number(body.wholesale_rate) || 0 : articles[idx].wholesale_rate,
+      image: body.image !== undefined ? (body.image ? String(body.image) : undefined) : articles[idx].image,
       stage_rates: body.stage_rates ?? articles[idx].stage_rates,
     };
     await writeStore(KEY, FILE, articles);

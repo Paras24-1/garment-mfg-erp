@@ -99,6 +99,7 @@ export interface Article {
   std_fabric_per_pc: number;
   mrp: number;
   wholesale_rate: number;
+  image?: string;
   stage_rates: Partial<Record<StageKey, number>>;
   produced_qty?: number;
   sold_qty?: number;
