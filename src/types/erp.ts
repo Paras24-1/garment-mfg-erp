@@ -185,6 +185,8 @@ export interface ProductionLot {
   fabric_cost_per_pc: number;
   material_cost_per_pc: number;
   labour_cost_per_pc: number;
+  shortage_cost_per_pc?: number;
+  shortage_loss_amount?: number;
   total_cost_per_pc: number;
   stages: LotStageEntry[];
   current_stage: StageKey | 'completed';

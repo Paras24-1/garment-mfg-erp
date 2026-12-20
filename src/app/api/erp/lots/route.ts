@@ -21,15 +21,22 @@ function computeLotCostsAndShortage(lot: any) {
   const lastStage = (lot.stages || [])[(lot.stages || []).length - 1];
   const finalStage = packingStage || lastStage;
   const finalPacked = finalStage && finalStage.status === 'completed' ? Number(finalStage.output_qty) || 0 : 0;
-  const denom = finalPacked > 0 ? finalPacked : issued;
+  const completedStages = (lot.stages || []).filter((st: any) => st.status === 'completed' && Number(st.output_qty) > 0);
+  const latestCompletedQty = completedStages.length > 0 ? Number(completedStages[completedStages.length - 1].output_qty) || 0 : 0;
+  const effectiveGoodQty = finalPacked > 0 ? finalPacked : latestCompletedQty > 0 ? latestCompletedQty : issued;
 
   const fabPerPc = Number((totalFabQty / issued).toFixed(3));
-  const fabCostPerPc = Number((totalFabCost / denom).toFixed(2));
-  const matCostPerPc = Number((totalMatCost / denom).toFixed(2));
-  const labourCostPerPc = Number((totalLabour / denom).toFixed(2));
+  const fabCostPerPc = Number((totalFabCost / effectiveGoodQty).toFixed(2));
+  const matCostPerPc = Number((totalMatCost / effectiveGoodQty).toFixed(2));
+  const labourCostPerPc = Number((totalLabour / effectiveGoodQty).toFixed(2));
+  const totalCostPerPc = Number((fabCostPerPc + matCostPerPc + labourCostPerPc).toFixed(2));
 
-  const totalShortageQty = finalPacked > 0 ? Math.max(0, issued - finalPacked) : 0;
-  const totalShortagePct = finalPacked > 0 ? Number(((totalShortageQty / issued) * 100).toFixed(2)) : 0;
+  const totalShortageQty = (finalPacked > 0 || latestCompletedQty > 0) ? Math.max(0, issued - effectiveGoodQty) : 0;
+  const totalShortagePct = totalShortageQty > 0 ? Number(((totalShortageQty / issued) * 100).toFixed(2)) : 0;
+  const baseTotalCost = totalFabCost + totalMatCost + totalLabour;
+  const baseCostPerPc = baseTotalCost / issued;
+  const shortageCostPerPc = totalShortageQty > 0 ? Number(Math.max(0, totalCostPerPc - baseCostPerPc).toFixed(2)) : 0;
+  const shortageLossAmount = totalShortageQty > 0 ? Number((totalShortageQty * baseCostPerPc).toFixed(2)) : 0;
 
   return {
     ...lot,
@@ -38,7 +45,9 @@ function computeLotCostsAndShortage(lot: any) {
     fabric_cost_per_pc: fabCostPerPc,
     material_cost_per_pc: matCostPerPc,
     labour_cost_per_pc: labourCostPerPc,
-    total_cost_per_pc: Number((fabCostPerPc + matCostPerPc + labourCostPerPc).toFixed(2)),
+    shortage_cost_per_pc: shortageCostPerPc,
+    shortage_loss_amount: shortageLossAmount,
+    total_cost_per_pc: totalCostPerPc,
     final_packed_qty: finalPacked,
     total_shortage_qty: totalShortageQty,
     total_shortage_pct: totalShortagePct,

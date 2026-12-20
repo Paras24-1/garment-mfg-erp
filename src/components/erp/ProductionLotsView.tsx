@@ -729,7 +729,14 @@ export default function ProductionLotsView({
                 <div className="px-4 sm:px-5 pb-4 pt-2 bg-slate-50/60 border-t border-slate-100 space-y-3">
                   <div className="text-[11px] text-slate-600 flex flex-wrap gap-3">
                     <span>Fabric/pc: <b>{lot.fabric_per_pc} mtr/kg</b></span>
-                    <span>Cost Breakdown: Fab <b>₹{lot.fabric_cost_per_pc}</b> + Raw Material <b>₹{lot.material_cost_per_pc}</b> + Labour <b>₹{lot.labour_cost_per_pc}</b></span>
+                    <span>
+                      Cost Breakdown: Fab <b>₹{lot.fabric_cost_per_pc}</b> + Raw Material <b>₹{lot.material_cost_per_pc}</b> + Labour <b>₹{lot.labour_cost_per_pc}</b>
+                      {(lot.shortage_cost_per_pc || 0) > 0 && (
+                        <span className="text-rose-600 font-bold">
+                          {' '}· incl. Shortage +₹{lot.shortage_cost_per_pc}/pc (₹{Number(lot.shortage_loss_amount || 0).toLocaleString('en-IN')} loss)
+                        </span>
+                      )}
+                    </span>
                     {lot.notes && <span>Notes: <b>{lot.notes}</b></span>}
                   </div>
                   {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
