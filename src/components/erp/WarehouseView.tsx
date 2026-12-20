@@ -1,19 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download, Edit3 } from 'lucide-react';
+import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download, Edit3, Clock, Layers } from 'lucide-react';
 import { downloadCsv } from '@/lib/exportCsv';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 
 export default function WarehouseView({
   articles,
   warehouseEntries,
+  lots = [],
   canDelete,
   onRefresh,
   onToast,
 }: {
   articles: any[];
   warehouseEntries: any[];
+  lots?: any[];
   canDelete: boolean;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -33,6 +35,23 @@ export default function WarehouseView({
   const totalValue = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0) * (Number(a.wholesale_rate) || 0), 0);
   const totalDirectAdded = warehouseEntries.reduce((s, e) => s + (Number(e.qty) || 0), 0);
   const outOfStockCount = articles.filter((a) => (Number(a.ready_stock) || 0) <= 0).length;
+
+  const incomingLots = lots
+    .filter((l) => l.status !== 'completed' && !(Number(l.final_packed_qty) > 0))
+    .map((l) => {
+      const stages = Array.isArray(l.stages) ? l.stages : [];
+      const activeStage = stages.find((s: any) => s.status === 'in_progress') || stages.find((s: any) => s.status === 'pending');
+      const completedStages = stages.filter((s: any) => s.status === 'completed' && Number(s.output_qty) > 0);
+      const lastCompleted = completedStages[completedStages.length - 1];
+      const expectedQty = lastCompleted ? Number(lastCompleted.output_qty) : Number(l.issued_qty) || 0;
+      return {
+        ...l,
+        current_stage_label: activeStage?.label || l.current_stage || 'In Production',
+        incoming_qty: expectedQty,
+      };
+    });
+  const completedLots = lots.filter((l) => l.status === 'completed' || Number(l.final_packed_qty) > 0);
+  const totalIncomingPcs = incomingLots.reduce((s, l) => s + (Number(l.incoming_qty) || 0), 0);
 
   const filteredArticles = articles.filter((a) => {
     if (!search.trim()) return true;
@@ -143,10 +162,15 @@ export default function WarehouseView({
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="erp-card p-3.5 sm:p-4">
           <div className="text-[10px] font-bold text-slate-500 uppercase">Total Ready Stock</div>
           <div className="text-lg sm:text-2xl font-black text-emerald-600 mt-1">{totalReadyPcs.toLocaleString('en-IN')} pcs</div>
+        </div>
+        <div className="erp-card p-3.5 sm:p-4">
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Incoming (In Lots)</div>
+          <div className="text-lg sm:text-2xl font-black text-sky-600 mt-1">+{totalIncomingPcs.toLocaleString('en-IN')} pcs</div>
+          <div className="text-[10px] text-slate-400 mt-0.5">{incomingLots.length} active lot(s)</div>
         </div>
         <div className="erp-card p-3.5 sm:p-4">
           <div className="text-[10px] font-bold text-slate-500 uppercase">Stock Value (Wholesale)</div>
@@ -183,6 +207,7 @@ export default function WarehouseView({
                 <th className="px-4 py-2.5 text-left">Name</th>
                 <th className="px-4 py-2.5 text-left">Barcode</th>
                 <th className="px-4 py-2.5 text-right">From Lots</th>
+                <th className="px-4 py-2.5 text-right">Incoming (Lots)</th>
                 <th className="px-4 py-2.5 text-right">Direct Entry</th>
                 <th className="px-4 py-2.5 text-right">Sold</th>
                 <th className="px-4 py-2.5 text-right">Available Ready</th>
@@ -193,12 +218,34 @@ export default function WarehouseView({
               {filteredArticles.map((a) => {
                 const ready = Number(a.ready_stock) || 0;
                 const val = ready * (Number(a.wholesale_rate) || 0);
+                const artIncomingLots = incomingLots.filter((l) => l.article_id === a.id || l.article_code === a.code);
+                const artIncomingQty = artIncomingLots.reduce((s, l) => s + (Number(l.incoming_qty) || 0), 0);
+                const artCompletedLots = completedLots.filter((l) => l.article_id === a.id || l.article_code === a.code);
                 return (
                   <tr key={a.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{a.code}</td>
                     <td className="px-4 py-2.5 font-bold text-slate-900">{a.name}</td>
                     <td className="px-4 py-2.5 font-mono text-slate-500">{a.barcode}</td>
-                    <td className="px-4 py-2.5 text-right">{a.lot_produced_qty ?? a.produced_qty ?? 0}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div>{a.lot_produced_qty ?? a.produced_qty ?? 0}</div>
+                      {artCompletedLots.length > 0 && (
+                        <div className="text-[10px] text-slate-400">
+                          {artCompletedLots.map((l) => `Lot #${l.lot_no}`).join(', ')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {artIncomingQty > 0 ? (
+                        <div>
+                          <span className="font-bold text-sky-700">+{artIncomingQty} pcs</span>
+                          <div className="text-[10px] text-sky-600">
+                            {artIncomingLots.map((l) => `Lot #${l.lot_no}`).join(', ')}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">0</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-right text-emerald-600 font-semibold">+{a.direct_stock_qty || 0}</td>
                     <td className="px-4 py-2.5 text-right text-slate-600">{a.sold_qty || 0}</td>
                     <td className="px-4 py-2.5 text-right">
@@ -213,12 +260,90 @@ export default function WarehouseView({
                 );
               })}
               {filteredArticles.length === 0 && (
-                <tr><td colSpan={8} className="p-6 text-center text-slate-400">No products found.</td></tr>
+                <tr><td colSpan={9} className="p-6 text-center text-slate-400">No products found.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Incoming Stock from Production Lots */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-4 py-3 border-b bg-sky-50/70 text-xs font-black text-sky-950 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5">
+            <Clock className="w-4 h-4 text-sky-600" /> Incoming Stock from Production Lots ({incomingLots.length})
+          </span>
+          <span className="text-[11px] font-bold text-sky-700">Total Incoming: +{totalIncomingPcs.toLocaleString('en-IN')} pcs</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-4 py-2.5 text-left">Lot #</th>
+                <th className="px-4 py-2.5 text-left">Issue Date</th>
+                <th className="px-4 py-2.5 text-left">Product</th>
+                <th className="px-4 py-2.5 text-left">Current Stage</th>
+                <th className="px-4 py-2.5 text-right">Issued Qty</th>
+                <th className="px-4 py-2.5 text-right">Incoming Qty</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {incomingLots.map((l) => (
+                <tr key={l.lot_no} className="hover:bg-sky-50/40">
+                  <td className="px-4 py-2.5 font-mono font-black text-indigo-700">Lot #{l.lot_no}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{l.date || '—'}</td>
+                  <td className="px-4 py-2.5 font-bold text-slate-900">{l.article_code} · {l.article_name}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
+                      {l.current_stage_label}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5 text-right text-slate-500">{l.issued_qty} pcs</td>
+                  <td className="px-4 py-2.5 text-right font-black text-sky-700">+{l.incoming_qty} pcs</td>
+                </tr>
+              ))}
+              {incomingLots.length === 0 && (
+                <tr><td colSpan={6} className="p-6 text-center text-slate-400">No incoming stock — all issued lots are completed.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Stock Received from Completed Lots */}
+      {completedLots.length > 0 && (
+        <div className="erp-card overflow-hidden">
+          <div className="px-4 py-3 border-b bg-emerald-50/60 text-xs font-black text-emerald-950 flex items-center gap-1.5">
+            <Layers className="w-4 h-4 text-emerald-600" /> Stock Received from Completed Lots ({completedLots.length})
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <th className="px-4 py-2.5 text-left">Lot #</th>
+                  <th className="px-4 py-2.5 text-left">Date</th>
+                  <th className="px-4 py-2.5 text-left">Product</th>
+                  <th className="px-4 py-2.5 text-right">Issued</th>
+                  <th className="px-4 py-2.5 text-right">Packed / Received</th>
+                  <th className="px-4 py-2.5 text-right">Cost / Pc</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {completedLots.map((l) => (
+                  <tr key={l.lot_no} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-mono font-black text-indigo-700">Lot #{l.lot_no}</td>
+                    <td className="px-4 py-2.5 text-slate-500">{l.date || '—'}</td>
+                    <td className="px-4 py-2.5 font-bold text-slate-900">{l.article_code} · {l.article_name}</td>
+                    <td className="px-4 py-2.5 text-right text-slate-500">{l.issued_qty} pcs</td>
+                    <td className="px-4 py-2.5 text-right font-black text-emerald-600">+{l.final_packed_qty || 0} pcs</td>
+                    <td className="px-4 py-2.5 text-right font-bold">₹{l.cost_per_pc || 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Direct Ready Stock History */}
       <BulkActionBar

@@ -428,6 +428,7 @@ function ErpShell() {
                 <WarehouseView
                   articles={data.articles}
                   warehouseEntries={data.warehouseEntries || []}
+                  lots={data.lots || []}
                   canDelete={canDelete}
                   onRefresh={fetchData}
                   onToast={showToast}
