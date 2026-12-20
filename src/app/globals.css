@@ -4,6 +4,26 @@
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+  button {
+    transition: transform 0.08s ease, opacity 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+button[data-erp-busy="1"] {
+  opacity: 0.72 !important;
+  cursor: wait !important;
+  pointer-events: none;
+}
+
+@keyframes erpSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.erp-progress-bar {
+  animation: erpSlide 1.1s ease-in-out infinite;
 }
 
 .erp-card {

@@ -41,6 +41,7 @@ import {
   BookOpen,
   BarChart3,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -70,6 +71,7 @@ function ErpShell() {
   const [toast, setToast] = useState<{ msg: string; kind: 'error' | 'success' } | null>(null);
   const [payCust, setPayCust] = useState<Customer | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [data, setData] = useState<any>({
     vendors: [],
@@ -130,6 +132,23 @@ function ErpShell() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    const clearBusyButtons = () => {
+      document.querySelectorAll<HTMLButtonElement>('button[data-erp-busy="1"]').forEach((btn) => {
+        delete btn.dataset.erpBusy;
+        btn.disabled = false;
+      });
+    };
+    const onSaving = (e: Event) => {
+      const count = Number((e as CustomEvent).detail || 0);
+      document.body.dataset.erpSaving = count > 0 ? '1' : '0';
+      setIsSaving(count > 0);
+      if (count === 0) clearBusyButtons();
+    };
+    window.addEventListener('erp:saving', onSaving);
+    return () => window.removeEventListener('erp:saving', onSaving);
+  }, []);
+
   const visibleNav = NAV.filter((item) => {
     if (item.ownerOnly) return role === 'owner';
     if (role !== 'owner' && Array.isArray(user?.allowedSections) && user.allowedSections.length > 0) {
@@ -150,7 +169,33 @@ function ErpShell() {
       : 'linear-gradient(135deg,#6366f1,#8b5cf6)';
 
   return (
-    <div className={`min-h-screen flex ${isDark ? 'dark-theme bg-slate-950 text-slate-100' : 'bg-[#f4f6fb] text-slate-900'}`}>
+    <div
+      onSubmitCapture={(e) => {
+        const native = e.nativeEvent as SubmitEvent;
+        const btn = native?.submitter;
+        if (btn instanceof HTMLButtonElement && !btn.disabled) {
+          btn.dataset.erpBusy = '1';
+          btn.disabled = true;
+          setTimeout(() => {
+            if (document.body.dataset.erpSaving !== '1' && btn.dataset.erpBusy === '1') {
+              delete btn.dataset.erpBusy;
+              btn.disabled = false;
+            }
+          }, 400);
+        }
+      }}
+      className={`min-h-screen flex ${isDark ? 'dark-theme bg-slate-950 text-slate-100' : 'bg-[#f4f6fb] text-slate-900'}`}
+    >
+      {isSaving && (
+        <>
+          <div className="fixed top-0 inset-x-0 z-[500] h-1 bg-indigo-500/20 overflow-hidden pointer-events-none">
+            <div className="h-full w-1/3 bg-gradient-to-r from-indigo-500 via-emerald-400 to-indigo-500 erp-progress-bar" />
+          </div>
+          <div className="fixed top-3 right-4 z-[450] px-3 py-1.5 rounded-full bg-slate-900/95 border border-indigo-400/40 text-white text-[11px] font-bold shadow-xl flex items-center gap-1.5 pointer-events-none">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" /> Saving…
+          </div>
+        </>
+      )}
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex flex-col transition-all duration-200 md:translate-x-0 print:hidden ${

@@ -67,8 +67,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (typeof window === 'undefined') return;
     const origFetch = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    let activeMutations = 0;
+    const emitSaving = () => {
+      window.dispatchEvent(new CustomEvent('erp:saving', { detail: activeMutations }));
+    };
+
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+      const isMutation = urlStr.startsWith('/api/erp/') && !urlStr.startsWith('/api/erp/ai') && method !== 'GET';
+
+      let reqInit = init;
       if (urlStr.startsWith('/api/erp/')) {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
@@ -82,14 +91,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   encodeURIComponent(JSON.stringify({ id: parsed.id || '', name: parsed.name, role: parsed.role }))
                 );
               }
-              return origFetch(input, { ...init, headers });
+              reqInit = { ...init, headers };
             }
           }
         } catch {
           // ignore
         }
       }
-      return origFetch(input, init);
+
+      if (!isMutation) {
+        return origFetch(input, reqInit);
+      }
+
+      activeMutations += 1;
+      emitSaving();
+      try {
+        return await origFetch(input, reqInit);
+      } finally {
+        activeMutations = Math.max(0, activeMutations - 1);
+        emitSaving();
+      }
     };
     return () => {
       window.fetch = origFetch;
