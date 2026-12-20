@@ -14,6 +14,9 @@ import {
   Users,
   Edit3,
   Box,
+  ChevronDown,
+  ChevronRight,
+  Search,
 } from 'lucide-react';
 import {
   Article,
@@ -49,6 +52,12 @@ export default function ProductionLotsView({
   onToast: (msg: string) => void;
 }) {
   const [stageFilter, setStageFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | StageKey>('ALL');
+  const [searchText, setSearchText] = useState('');
+  const [expandedLotNos, setExpandedLotNos] = useState<number[]>([]);
+  const [visibleCount, setVisibleCount] = useState(50);
+
+  const toggleExpandLot = (lotNoVal: number) =>
+    setExpandedLotNos((p) => (p.includes(lotNoVal) ? p.filter((x) => x !== lotNoVal) : [...p, lotNoVal]));
 
   // Issue New Lot Modal (100% Selectable)
   const [showIssueModal, setShowIssueModal] = useState(false);
@@ -327,11 +336,20 @@ export default function ProductionLotsView({
   };
 
   const filteredLots = lots.filter((l) => {
-    if (stageFilter === 'ALL') return true;
-    if (stageFilter === 'ACTIVE') return l.status !== 'completed';
-    if (stageFilter === 'COMPLETED') return l.status === 'completed';
-    return l.current_stage === stageFilter;
+    if (stageFilter === 'ACTIVE' && l.status === 'completed') return false;
+    if (stageFilter === 'COMPLETED' && l.status !== 'completed') return false;
+    if (stageFilter !== 'ALL' && stageFilter !== 'ACTIVE' && stageFilter !== 'COMPLETED' && l.current_stage !== stageFilter) return false;
+    if (searchText.trim()) {
+      const q = searchText.trim().toLowerCase();
+      return (
+        String(l.lot_no).includes(q) ||
+        String(l.article_code || '').toLowerCase().includes(q) ||
+        String(l.article_name || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
   });
+  const visibleLots = filteredLots.slice(0, visibleCount);
 
   // Live Issue Lot preview calculations
   const previewQty = Math.max(1, Number(issuedQty) || 1);
@@ -371,6 +389,15 @@ export default function ProductionLotsView({
               <option key={st.key} value={st.key}>{st.label}</option>
             ))}
           </select>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search Lot # or Product..."
+              className="pl-8 pr-3 py-1.5 rounded-xl border bg-white text-xs w-44 sm:w-52"
+            />
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -412,170 +439,207 @@ export default function ProductionLotsView({
         onBulkDelete={handleBulkDeleteLots}
       />
 
-      {/* Lots List with 8-Stage Pipeline */}
-      <div className="space-y-4">
-        {filteredLots.map((lot) => (
-          <div
-            key={lot.id}
-            className={`rounded-2xl border bg-white p-4 sm:p-5 space-y-4 shadow-sm transition-all ${
-              deletingLotNo === lot.lot_no ? 'erp-deleting' : selectedNos.includes(lot.lot_no) ? 'ring-2 ring-indigo-500 border-indigo-400' : ''
-            }`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
+      {/* Compact Expandable Lots List */}
+      <div className="rounded-2xl border bg-white overflow-hidden divide-y divide-slate-100 shadow-xs">
+        {visibleLots.map((lot) => {
+          const isExpanded = expandedLotNos.includes(lot.lot_no);
+          return (
+            <div
+              key={lot.id}
+              className={`transition-all ${
+                deletingLotNo === lot.lot_no ? 'erp-deleting' : selectedNos.includes(lot.lot_no) ? 'bg-indigo-50/50' : ''
+              }`}
+            >
+              {/* Compact Row Header (Click to Expand) */}
+              <div
+                onClick={() => toggleExpandLot(lot.lot_no)}
+                className="px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 cursor-pointer hover:bg-slate-50/80"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <input
                     type="checkbox"
                     checked={selectedNos.includes(lot.lot_no)}
+                    onClick={(e) => e.stopPropagation()}
                     onChange={() => setSelectedNos((p) => (p.includes(lot.lot_no) ? p.filter((x) => x !== lot.lot_no) : [...p, lot.lot_no]))}
-                    className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                    className="w-4 h-4 accent-indigo-600 cursor-pointer shrink-0"
                   />
-                  <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white font-mono text-xs font-black">
+                  {isExpanded ? (
+                    <ChevronDown className="w-4 h-4 text-indigo-600 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  )}
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-900 text-white font-mono text-[11px] font-black shrink-0">
                     LOT #{lot.lot_no}
                   </span>
-                  <span className="text-sm font-black text-slate-900">
-                    {lot.article_code} — {lot.article_name}
-                  </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    lot.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {lot.status === 'completed' ? 'Ready in Stock' : `Stage: ${lot.current_stage.replace('_', ' ')}`}
-                  </span>
-                  {lot.split_label && (
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                      {lot.split_label}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-3">
-                  <span>Date: <b>{lot.date}</b></span>
-                  <span>Issued: <b>{lot.issued_qty} pcs</b></span>
-                  <span>Fabric/pc: <b>{lot.fabric_per_pc} mtr/kg</b></span>
-                  <span>Cost/pc: <b className="text-indigo-700">₹{lot.total_cost_per_pc}</b> (Fab ₹{lot.fabric_cost_per_pc} + Trim ₹{lot.material_cost_per_pc} + Labour ₹{lot.labour_cost_per_pc})</span>
-                  {lot.status === 'completed' && (
-                    <span className={lot.total_shortage_qty > 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold'}>
-                      Packed: {lot.final_packed_qty} pcs · Shortage: {lot.total_shortage_qty} pcs ({lot.total_shortage_pct}%)
-                    </span>
-                  )}
-                </div>
-                {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {lot.materials_used.map((m, idx) => (
-                      <span key={idx} className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
-                        {m.category}: {m.item_name} ({m.qty} {m.unit})
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                        {lot.article_code} — {lot.article_name}
                       </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  onClick={() => {
-                    if (inStockMaterials.length === 0) {
-                      onToast('Add Raw Materials in Fabric & Raw Materials first');
-                      return;
-                    }
-                    setAddMatLot(lot);
-                    setExtraMatRows([{ material_id: inStockMaterials[0]?.id || '', qty: '' }]);
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1"
-                >
-                  <Box className="w-3.5 h-3.5" /> + Raw Material
-                </button>
-                {lot.status !== 'completed' && lot.issued_qty > 1 && (
-                  <button
-                    onClick={() => {
-                      setSplitTarget(lot);
-                      setSplitQty(String(Math.floor(lot.issued_qty / 2)));
-                      setSplitNotes('');
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700 hover:bg-indigo-100 flex items-center gap-1"
-                  >
-                    <GitBranch className="w-3.5 h-3.5" /> Split Lot
-                  </button>
-                )}
-                <button
-                  onClick={() => {
-                    setEditLotTarget(lot);
-                    setElDate(lot.date || '');
-                    setElQty(String(lot.issued_qty));
-                    setElSizes(lot.sizes || '');
-                    setElNotes(lot.notes || '');
-                  }}
-                  title="Edit Lot"
-                  className="p-1.5 rounded-lg border text-indigo-600 hover:bg-indigo-50"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setPrintLot(lot)}
-                  className="px-2.5 py-1.5 rounded-lg border text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Barcode
-                </button>
-                {canDelete && (
-                  <button
-                    onClick={() => handleDeleteLot(lot)}
-                    className="p-1.5 rounded-lg border text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 8-Stage Clickable Pipeline */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-              {(lot.stages || []).map((st, idx) => {
-                const style =
-                  st.status === 'completed'
-                    ? 'border-emerald-300 bg-emerald-50/80 text-emerald-950'
-                    : st.status === 'in_progress'
-                      ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200 text-indigo-950'
-                      : st.status === 'skipped'
-                        ? 'border-slate-200 bg-slate-100 text-slate-400'
-                        : 'border-slate-200 bg-white text-slate-500';
-                return (
-                  <button
-                    key={st.stage}
-                    type="button"
-                    onClick={() => openStageModal(lot, st)}
-                    className={`text-left rounded-xl border p-2.5 transition hover:shadow-sm ${style}`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                      <span>{idx + 1}. {st.label}</span>
-                      {st.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                    </div>
-                    <div className="text-[11px] font-bold mt-1 truncate">
-                      {st.status === 'skipped' ? 'Skipped' : st.worker_name || 'Assign Worker'}
-                    </div>
-                    <div className="text-[10px] mt-0.5">
-                      {st.status === 'completed' ? (
-                        <span>
-                          {st.input_qty}→<b>{st.output_qty}</b>
-                          {st.shortage_qty > 0 && (
-                            <span className="text-rose-600 font-bold"> (-{st.shortage_qty} / {st.shortage_pct}%)</span>
-                          )}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        lot.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {lot.status === 'completed' ? 'Ready' : lot.current_stage.replace('_', ' ')}
+                      </span>
+                      {lot.split_label && (
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                          {lot.split_label}
                         </span>
-                      ) : st.status === 'in_progress' ? (
-                        <span className="text-indigo-700 font-bold">{st.input_qty} pcs · Tap to Update</span>
-                      ) : (
-                        <span>{st.optional ? 'Optional' : 'Pending'}</span>
                       )}
                     </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <span>{lot.date}</span>
+                      <span><b>{lot.issued_qty} pcs</b></span>
+                      <span>Cost: <b className="text-indigo-700">₹{lot.total_cost_per_pc}/pc</b></span>
+                      {lot.status === 'completed' && (
+                        <span className={lot.total_shortage_qty > 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold'}>
+                          Packed {lot.final_packed_qty} · Short {lot.total_shortage_qty} ({lot.total_shortage_pct}%)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    onClick={() => {
+                      if (inStockMaterials.length === 0) {
+                        onToast('Add Raw Materials in Fabric & Raw Materials first');
+                        return;
+                      }
+                      setAddMatLot(lot);
+                      setExtraMatRows([{ material_id: inStockMaterials[0]?.id || '', qty: '' }]);
+                    }}
+                    className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1"
+                  >
+                    <Box className="w-3 h-3" /> + Trim
                   </button>
-                );
-              })}
+                  {lot.status !== 'completed' && lot.issued_qty > 1 && (
+                    <button
+                      onClick={() => {
+                        setSplitTarget(lot);
+                        setSplitQty(String(Math.floor(lot.issued_qty / 2)));
+                        setSplitNotes('');
+                      }}
+                      className="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 flex items-center gap-1"
+                    >
+                      <GitBranch className="w-3 h-3" /> Split
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setEditLotTarget(lot);
+                      setElDate(lot.date || '');
+                      setElQty(String(lot.issued_qty));
+                      setElSizes(lot.sizes || '');
+                      setElNotes(lot.notes || '');
+                    }}
+                    title="Edit Lot"
+                    className="p-1.5 rounded-lg border text-indigo-600 hover:bg-indigo-50"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setPrintLot(lot)}
+                    title="Barcode"
+                    className="p-1.5 rounded-lg border text-slate-700 hover:bg-slate-50"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => handleDeleteLot(lot)}
+                      title="Delete Lot"
+                      className="p-1.5 rounded-lg border text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Expanded Details & 8-Stage Pipeline */}
+              {isExpanded && (
+                <div className="px-4 sm:px-5 pb-4 pt-2 bg-slate-50/60 border-t border-slate-100 space-y-3">
+                  <div className="text-[11px] text-slate-600 flex flex-wrap gap-3">
+                    <span>Fabric/pc: <b>{lot.fabric_per_pc} mtr/kg</b></span>
+                    <span>Cost Breakdown: Fab <b>₹{lot.fabric_cost_per_pc}</b> + Trim <b>₹{lot.material_cost_per_pc}</b> + Labour <b>₹{lot.labour_cost_per_pc}</b></span>
+                    {lot.notes && <span>Notes: <b>{lot.notes}</b></span>}
+                  </div>
+                  {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {lot.materials_used.map((m, idx) => (
+                        <span key={idx} className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                          {m.category}: {m.item_name} ({m.qty} {m.unit})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+                    {(lot.stages || []).map((st, idx) => {
+                      const style =
+                        st.status === 'completed'
+                          ? 'border-emerald-300 bg-emerald-50/80 text-emerald-950'
+                          : st.status === 'in_progress'
+                            ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200 text-indigo-950'
+                            : st.status === 'skipped'
+                              ? 'border-slate-200 bg-slate-100 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-500';
+                      return (
+                        <button
+                          key={st.stage}
+                          type="button"
+                          onClick={() => openStageModal(lot, st)}
+                          className={`text-left rounded-xl border p-2.5 transition hover:shadow-sm ${style}`}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-black uppercase">
+                            <span>{idx + 1}. {st.label}</span>
+                            {st.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                          </div>
+                          <div className="text-[11px] font-bold mt-1 truncate">
+                            {st.status === 'skipped' ? 'Skipped' : st.worker_name || 'Assign Worker'}
+                          </div>
+                          <div className="text-[10px] mt-0.5">
+                            {st.status === 'completed' ? (
+                              <span>
+                                {st.input_qty}→<b>{st.output_qty}</b>
+                                {st.shortage_qty > 0 && (
+                                  <span className="text-rose-600 font-bold"> (-{st.shortage_qty} / {st.shortage_pct}%)</span>
+                                )}
+                              </span>
+                            ) : st.status === 'in_progress' ? (
+                              <span className="text-indigo-700 font-bold">{st.input_qty} pcs · Tap to Update</span>
+                            ) : (
+                              <span>{st.optional ? 'Optional' : 'Pending'}</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
         {filteredLots.length === 0 && (
-          <div className="rounded-2xl border bg-white p-10 text-center text-xs text-slate-400">
-            No production lots yet. Click <b>+ Issue New Lot</b> to start cutting &amp; tracking all 8 stages.
+          <div className="p-10 text-center text-xs text-slate-400">
+            No production lots match your filter. Click <b>+ Issue New Lot</b> to start cutting.
           </div>
         )}
       </div>
+
+      {filteredLots.length > visibleCount && (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((c) => c + 50)}
+            className="px-5 py-2.5 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-indigo-600 shadow-xs"
+          >
+            Load More Lots (showing {visibleLots.length} of {filteredLots.length})
+          </button>
+        </div>
+      )}
 
       {/* ISSUE NEW LOT MODAL (100% SELECTABLE) */}
       {showIssueModal && (
