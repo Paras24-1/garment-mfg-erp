@@ -16,6 +16,12 @@ import {
   Download,
   Edit3,
   BookOpen,
+  Search,
+  Phone,
+  MapPin,
+  CheckCircle2,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { Article, Customer, SalesInvoice } from '@/types/erp';
@@ -91,6 +97,10 @@ export default function SalesBillingView({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<{ type: 'customer' | 'invoice'; data: any } | null>(null);
   const [passbookCust, setPassbookCust] = useState<Customer | null>(null);
+  const [custSearch, setCustSearch] = useState('');
+  const [custFilter, setCustFilter] = useState<'ALL' | 'OVERDUE' | 'PENDING' | 'CLEARED'>('ALL');
+  const [custSort, setCustSort] = useState<'due_desc' | 'sales_desc' | 'overdue_desc' | 'name_asc'>('due_desc');
+  const [custViewMode, setCustViewMode] = useState<'cards' | 'table'>('cards');
 
   // Manual Sales Invoice Modal (in Sales Invoices section)
   const [showManualSale, setShowManualSale] = useState(false);
@@ -698,83 +708,247 @@ export default function SalesBillingView({
       )}
 
       {/* CUSTOMER ACCOUNTS */}
-      {subTab === 'customers' && (
+      {subTab === 'customers' && (() => {
+        const totalCustSales = customers.reduce((s, c) => s + (Number(c.total_sales) || 0), 0);
+        const totalCustRec = customers.reduce((s, c) => s + (Number(c.total_received) || 0), 0);
+        const totalCustDue = customers.reduce((s, c) => s + (Number(c.balance_due) || 0), 0);
+        const overdueCustCount = customers.filter((c) => (c.balance_due || 0) > 0 && (c.max_days_overdue || 0) > 0).length;
+        const pendingCustCount = customers.filter((c) => (c.balance_due || 0) > 0).length;
+        const collectPct = totalCustSales > 0 ? Math.min(100, Math.round((totalCustRec / totalCustSales) * 100)) : 0;
+
+        const filteredCusts = customers
+          .filter((c) => {
+            if (custFilter === 'OVERDUE' && !((c.balance_due || 0) > 0 && (c.max_days_overdue || 0) > 0)) return false;
+            if (custFilter === 'PENDING' && !((c.balance_due || 0) > 0)) return false;
+            if (custFilter === 'CLEARED' && (c.balance_due || 0) > 0) return false;
+            if (custSearch.trim()) {
+              const q = custSearch.trim().toLowerCase();
+              return (
+                String(c.name || '').toLowerCase().includes(q) ||
+                String(c.id || '').toLowerCase().includes(q) ||
+                String(c.city || '').toLowerCase().includes(q) ||
+                String(c.phone || '').toLowerCase().includes(q) ||
+                String(c.gstin || '').toLowerCase().includes(q)
+              );
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            if (custSort === 'sales_desc') return (Number(b.total_sales) || 0) - (Number(a.total_sales) || 0);
+            if (custSort === 'overdue_desc') return (Number(b.max_days_overdue) || 0) - (Number(a.max_days_overdue) || 0);
+            if (custSort === 'name_asc') return String(a.name || '').localeCompare(String(b.name || ''));
+            return (Number(b.balance_due) || 0) - (Number(a.balance_due) || 0);
+          });
+
+        return (
         <div className="space-y-4">
+          {/* KPI Summary Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="erp-card p-4 bg-gradient-to-br from-slate-900 to-slate-800 text-white border-0">
+              <div className="text-[10px] font-bold uppercase text-slate-300">Total Customers</div>
+              <div className="text-2xl font-black mt-1">{customers.length}</div>
+              <div className="text-[11px] text-slate-300 mt-1">{pendingCustCount} with open balance</div>
+            </div>
+            <div className="erp-card p-4">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Total Sales Billed</div>
+              <div className="text-2xl font-black text-indigo-600 mt-1">₹{totalCustSales.toLocaleString('en-IN')}</div>
+              <div className="text-[11px] text-slate-400 mt-1">{sales.length} total invoices</div>
+            </div>
+            <div className="erp-card p-4">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Total Collected</div>
+              <div className="text-2xl font-black text-emerald-600 mt-1">₹{totalCustRec.toLocaleString('en-IN')}</div>
+              <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${collectPct}%` }} />
+              </div>
+              <div className="text-[10px] text-emerald-700 font-bold mt-1">{collectPct}% recovery rate</div>
+            </div>
+            <div className="erp-card p-4 border-rose-200 bg-rose-50/40">
+              <div className="text-[10px] font-bold uppercase text-rose-700">Receivable / Balance Due</div>
+              <div className="text-2xl font-black text-rose-600 mt-1">₹{totalCustDue.toLocaleString('en-IN')}</div>
+              <div className="text-[11px] text-rose-700 font-semibold mt-1">
+                {overdueCustCount > 0 ? `${overdueCustCount} overdue party(s)` : 'No overdue accounts'}
+              </div>
+            </div>
+          </div>
+
+          {/* Search, Filter, Sort & View Toggle Bar */}
+          <div className="erp-card p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={custSearch}
+                  onChange={(e) => setCustSearch(e.target.value)}
+                  placeholder="Search party, city, phone, GSTIN..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border bg-white text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {([
+                  { id: 'ALL', label: `All (${customers.length})` },
+                  { id: 'OVERDUE', label: `Overdue (${overdueCustCount})` },
+                  { id: 'PENDING', label: `Pending (${pendingCustCount})` },
+                  { id: 'CLEARED', label: 'Cleared' },
+                ] as const).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setCustFilter(f.id)}
+                    className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] ${
+                      custFilter === f.id ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={custSort}
+                onChange={(e) => setCustSort(e.target.value as any)}
+                className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700"
+              >
+                <option value="due_desc">Highest Balance Due</option>
+                <option value="overdue_desc">Most Overdue</option>
+                <option value="sales_desc">Highest Sales</option>
+                <option value="name_asc">Name A → Z</option>
+              </select>
+              <div className="flex rounded-xl border bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCustViewMode('cards')}
+                  title="Card View"
+                  className={`p-1.5 rounded-lg ${custViewMode === 'cards' ? 'bg-white shadow-xs text-indigo-600' : 'text-slate-500'}`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustViewMode('table')}
+                  title="Table View"
+                  className={`p-1.5 rounded-lg ${custViewMode === 'table' ? 'bg-white shadow-xs text-indigo-600' : 'text-slate-500'}`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
           <BulkActionBar
             count={selectedIds.length}
             itemLabel="customer"
             canDelete={canDelete}
-            totalCount={customers.length}
-            allSelected={selectedIds.length === customers.length && customers.length > 0}
-            onSelectAll={() => setSelectedIds(selectedIds.length === customers.length ? [] : customers.map((c) => c.id))}
+            totalCount={filteredCusts.length}
+            allSelected={selectedIds.length === filteredCusts.length && filteredCusts.length > 0}
+            onSelectAll={() => setSelectedIds(selectedIds.length === filteredCusts.length ? [] : filteredCusts.map((c) => c.id))}
             onClear={() => setSelectedIds([])}
             onExportSelected={handleExportCsv}
             onBulkDelete={handleBulkDelete}
           />
-          <div className="rounded-2xl border bg-white overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                    <th className="px-3 py-3 w-8">
-                      <input
-                        type="checkbox"
-                        checked={customers.length > 0 && selectedIds.length === customers.length}
-                        onChange={() => setSelectedIds(selectedIds.length === customers.length ? [] : customers.map((c) => c.id))}
-                        className="w-3.5 h-3.5 accent-indigo-600"
-                      />
-                    </th>
-                    <th className="px-4 py-3 text-left">Customer</th>
-                    <th className="px-4 py-3 text-left">City / Phone</th>
-                    <th className="px-4 py-3 text-right">Total Sales</th>
-                    <th className="px-4 py-3 text-right">Received</th>
-                    <th className="px-4 py-3 text-right">Balance Due</th>
-                    <th className="px-4 py-3 text-center">Flag</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {customers.map((c) => (
-                    <tr key={c.id} className={deletingId === c.id ? 'erp-deleting' : selectedIds.includes(c.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
-                      <td className="px-3 py-3">
+
+          {custViewMode === 'cards' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              {filteredCusts.map((c) => {
+                const billed = Number(c.total_sales) || 0;
+                const rec = Number(c.total_received) || 0;
+                const due = Number(c.balance_due) || 0;
+                const pct = billed > 0 ? Math.min(100, Math.round((rec / billed) * 100)) : 100;
+                const custInvs = sales.filter((s) => s.customer_id === c.id);
+                const initials = String(c.name || 'C').split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('');
+                const isSelected = selectedIds.includes(c.id);
+                return (
+                  <div
+                    key={c.id}
+                    className={`erp-card p-4 space-y-3 transition ${
+                      deletingId === c.id ? 'erp-deleting' : isSelected ? 'ring-2 ring-indigo-500 bg-indigo-50/30' : 'hover:shadow-md'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <input
                           type="checkbox"
-                          checked={selectedIds.includes(c.id)}
+                          checked={isSelected}
                           onChange={() => setSelectedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
-                          className="w-3.5 h-3.5 accent-indigo-600"
+                          className="w-3.5 h-3.5 accent-indigo-600 shrink-0"
                         />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">{c.name}</div>
-                        <div className="text-[10px] text-slate-400">{c.id} {c.gstin ? `· ${c.gstin}` : ''}</div>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">{c.city || '—'} {c.phone ? `· ${c.phone}` : ''}</td>
-                      <td className="px-4 py-3 text-right font-semibold">₹{(c.total_sales || 0).toLocaleString('en-IN')}</td>
-                      <td className="px-4 py-3 text-right text-emerald-600 font-semibold">₹{(c.total_received || 0).toLocaleString('en-IN')}</td>
-                      <td className="px-4 py-3 text-right font-black text-rose-600">₹{(c.balance_due || 0).toLocaleString('en-IN')}</td>
-                      <td className="px-4 py-3 text-center">
-                        {(c.balance_due || 0) <= 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">Cleared</span>
-                        ) : (c.max_days_overdue || 0) > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-black text-[10px]">{c.max_days_overdue}d Overdue</span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Pending</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
+                          {initials || 'CU'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-black text-slate-900 text-sm truncate">{c.name}</div>
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
+                            <span className="font-mono">{c.id}</span>
+                            {c.city && <span className="inline-flex items-center gap-0.5"><MapPin className="w-3 h-3" /> {c.city}</span>}
+                            {c.phone && (
+                              <a href={`tel:${c.phone}`} className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline">
+                                <Phone className="w-3 h-3" /> {c.phone}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      {due <= 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] shrink-0 inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Cleared
+                        </span>
+                      ) : (c.max_days_overdue || 0) > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-black text-[10px] shrink-0">
+                          {c.max_days_overdue}d Overdue
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px] shrink-0">
+                          Pending
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-center">
+                      <div>
+                        <div className="text-[10px] text-slate-500 font-semibold">Total Sales</div>
+                        <div className="font-black text-slate-900 text-xs mt-0.5">₹{billed.toLocaleString('en-IN')}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500 font-semibold">Received</div>
+                        <div className="font-black text-emerald-600 text-xs mt-0.5">₹{rec.toLocaleString('en-IN')}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500 font-semibold">Balance Due</div>
+                        <div className={`font-black text-xs mt-0.5 ${due > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                          ₹{due.toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
+                        <span>{custInvs.length} invoice(s) · {c.credit_days ?? 15}d credit{c.gstin ? ` · ${c.gstin}` : ''}</span>
+                        <span className="font-bold text-slate-700">{pct}% paid</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${due <= 0 ? 'bg-emerald-500' : (c.max_days_overdue || 0) > 0 ? 'bg-rose-500' : 'bg-indigo-500'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                      <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => setPassbookCust(c)}
-                          title="Open Customer Passbook"
-                          className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold inline-flex items-center gap-1"
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1"
                         >
                           <BookOpen className="w-3 h-3" /> Passbook
                         </button>
                         <button
-                          onClick={() => { setPayTarget(c); setRcpInvoiceId(''); setRcpInvoiceNo(''); setRcpAmt(String(Math.max(0, c.balance_due || 0))); }}
-                          className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                          onClick={() => { setPayTarget(c); setRcpInvoiceId(''); setRcpInvoiceNo(''); setRcpAmt(String(Math.max(0, due))); }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
                         >
                           <IndianRupee className="w-3 h-3" /> Receive
                         </button>
+                      </div>
+                      <div className="flex items-center gap-1">
                         <button
                           onClick={() => setEditItem({ type: 'customer', data: { id: c.id, name: c.name, phone: c.phone, city: c.city, gstin: c.gstin, credit_days: c.credit_days } })}
                           title="Edit Customer"
@@ -787,37 +961,131 @@ export default function SalesBillingView({
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredCusts.length === 0 && (
+                <div className="col-span-full erp-card p-8 text-center text-xs text-slate-400">
+                  No customers match your filter.
+                </div>
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border bg-white overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                      <th className="px-3 py-3 w-8">
+                        <input
+                          type="checkbox"
+                          checked={filteredCusts.length > 0 && selectedIds.length === filteredCusts.length}
+                          onChange={() => setSelectedIds(selectedIds.length === filteredCusts.length ? [] : filteredCusts.map((c) => c.id))}
+                          className="w-3.5 h-3.5 accent-indigo-600"
+                        />
+                      </th>
+                      <th className="px-4 py-3 text-left">Customer</th>
+                      <th className="px-4 py-3 text-left">City / Phone</th>
+                      <th className="px-4 py-3 text-right">Total Sales</th>
+                      <th className="px-4 py-3 text-right">Received</th>
+                      <th className="px-4 py-3 text-right">Balance Due</th>
+                      <th className="px-4 py-3 text-center">Flag</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredCusts.map((c) => (
+                      <tr key={c.id} className={deletingId === c.id ? 'erp-deleting' : selectedIds.includes(c.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                        <td className="px-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(c.id)}
+                            onChange={() => setSelectedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                            className="w-3.5 h-3.5 accent-indigo-600"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">{c.name}</div>
+                          <div className="text-[10px] text-slate-400">{c.id} {c.gstin ? `· ${c.gstin}` : ''}</div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{c.city || '—'} {c.phone ? `· ${c.phone}` : ''}</td>
+                        <td className="px-4 py-3 text-right font-semibold">₹{(c.total_sales || 0).toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right text-emerald-600 font-semibold">₹{(c.total_received || 0).toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-black text-rose-600">₹{(c.balance_due || 0).toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-center">
+                          {(c.balance_due || 0) <= 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">Cleared</span>
+                          ) : (c.max_days_overdue || 0) > 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-black text-[10px]">{c.max_days_overdue}d Overdue</span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Pending</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            onClick={() => setPassbookCust(c)}
+                            title="Open Customer Passbook"
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold inline-flex items-center gap-1"
+                          >
+                            <BookOpen className="w-3 h-3" /> Passbook
+                          </button>
+                          <button
+                            onClick={() => { setPayTarget(c); setRcpInvoiceId(''); setRcpInvoiceNo(''); setRcpAmt(String(Math.max(0, c.balance_due || 0))); }}
+                            className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <IndianRupee className="w-3 h-3" /> Receive
+                          </button>
+                          <button
+                            onClick={() => setEditItem({ type: 'customer', data: { id: c.id, name: c.name, phone: c.phone, city: c.city, gstin: c.gstin, credit_days: c.credit_days } })}
+                            title="Edit Customer"
+                            className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          {canDelete && (
+                            <button onClick={() => handleDelete('customer', c.id, c.name)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {customerPayments.length > 0 && (
             <div className="rounded-2xl border bg-white overflow-hidden">
-              <div className="px-4 py-3 border-b bg-slate-50 text-xs font-bold text-slate-800">Customer Payment Receipts</div>
-              <table className="w-full text-xs">
-                <tbody className="divide-y divide-slate-100">
-                  {customerPayments.map((cp) => (
-                    <tr key={cp.id}>
-                      <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{cp.id}</td>
-                      <td className="px-4 py-2.5 text-slate-500">{cp.date}</td>
-                      <td className="px-4 py-2.5 font-bold text-slate-800">{cp.customer_name}</td>
-                      <td className="px-4 py-2.5 text-slate-600">{cp.mode} · {cp.notes}</td>
-                      <td className="px-4 py-2.5 text-right font-black text-emerald-600">₹{Number(cp.amount).toLocaleString('en-IN')}</td>
-                      <td className="px-4 py-2.5 text-right">
-                        {canDelete && <button onClick={() => handleDelete('customer_payment', cp.id, cp.id)} className="text-rose-600 p-1"><Trash2 className="w-3.5 h-3.5" /></button>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="px-4 py-3 border-b bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between">
+                <span>Customer Payment Receipts ({customerPayments.length})</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-slate-100">
+                    {customerPayments.map((cp) => (
+                      <tr key={cp.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{cp.id}</td>
+                        <td className="px-4 py-2.5 text-slate-500">{cp.date}</td>
+                        <td className="px-4 py-2.5 font-bold text-slate-800">{cp.customer_name}</td>
+                        <td className="px-4 py-2.5 text-slate-600">{cp.mode} · {cp.notes}</td>
+                        <td className="px-4 py-2.5 text-right font-black text-emerald-600">+₹{Number(cp.amount).toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {canDelete && <button onClick={() => handleDelete('customer_payment', cp.id, cp.id)} className="text-rose-600 p-1"><Trash2 className="w-3.5 h-3.5" /></button>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* INVOICES LIST */}
       {subTab === 'invoices' && (
