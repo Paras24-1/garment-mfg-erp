@@ -249,6 +249,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true, lot: updated });
       }
 
+      // Compute maximum allowed pieces for this stage (previous completed/skipped stage output, or lot.issued_qty)
+      let stageMaxQty = Math.max(1, Number(lot.issued_qty) || 1);
+      for (let i = stIdx - 1; i >= 0; i--) {
+        if (lot.stages[i].status === 'completed' || lot.stages[i].status === 'skipped') {
+          stageMaxQty = Math.max(0, Number(lot.stages[i].output_qty) || 0);
+          break;
+        }
+      }
+
       // Multi-worker / multi-tailor allocation inside the same lot
       if (Array.isArray(body.workers) && body.workers.length > 0) {
         const allocs: any[] = [];
@@ -283,6 +292,18 @@ export async function POST(req: Request) {
         const totalIn = allocs.reduce((s, a) => s + a.input_qty, 0);
         const totalOut = allocs.reduce((s, a) => s + a.output_qty, 0);
         const totalRej = allocs.reduce((s, a) => s + a.rejection_qty, 0);
+        if (totalIn > stageMaxQty) {
+          return NextResponse.json(
+            { success: false, error: `Total allocated (${totalIn} pcs) cannot exceed available lot pieces (${stageMaxQty} pcs)` },
+            { status: 400 }
+          );
+        }
+        if (mode === 'complete' && totalOut + totalRej > stageMaxQty) {
+          return NextResponse.json(
+            { success: false, error: `Total output + rejection (${totalOut + totalRej} pcs) cannot exceed available lot pieces (${stageMaxQty} pcs)` },
+            { status: 400 }
+          );
+        }
         const totalShort = allocs.reduce((s, a) => s + a.shortage_qty, 0);
         const totalWage = allocs.reduce((s, a) => s + a.wage_amount, 0);
         const avgRate = totalOut > 0 ? Number((totalWage / totalOut).toFixed(2)) : allocs[0].rate_per_pc;
@@ -362,6 +383,12 @@ export async function POST(req: Request) {
       const workerId = worker?.id || stage.worker_id || '';
       const rate = body.rate_per_pc !== undefined ? Math.max(0, Number(body.rate_per_pc) || 0) : stage.rate_per_pc;
       const inputQty = Math.max(1, Number(body.input_qty ?? stage.input_qty ?? lot.issued_qty) || 1);
+      if (inputQty > stageMaxQty) {
+        return NextResponse.json(
+          { success: false, error: `Stage input (${inputQty} pcs) cannot exceed available lot pieces (${stageMaxQty} pcs)` },
+          { status: 400 }
+        );
+      }
 
       if (mode === 'assign') {
         if (!workerId) return NextResponse.json({ success: false, error: 'Please select a Worker / Karigar' }, { status: 400 });

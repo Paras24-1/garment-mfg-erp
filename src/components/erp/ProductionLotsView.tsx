@@ -740,6 +740,15 @@ export default function ProductionLotsView({
         const shortQ = Math.max(0, inQ - (outQ + rejQ));
         const shortPct = ((shortQ / inQ) * 100).toFixed(2);
         const totalMultiWage = stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0) * (Number(r.rate_per_pc) || 0), 0);
+        const stIdx = lot.stages.findIndex((x) => x.stage === stage.stage);
+        let stageMaxQty = Number(lot.issued_qty) || 0;
+        for (let i = stIdx - 1; i >= 0; i--) {
+          if (lot.stages[i].status === 'completed' || lot.stages[i].status === 'skipped') {
+            stageMaxQty = Number(lot.stages[i].output_qty) || 0;
+            break;
+          }
+        }
+        const exceedsLimit = inQ > stageMaxQty || outQ + rejQ > stageMaxQty;
 
         return (
           <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm overflow-y-auto">
@@ -752,11 +761,16 @@ export default function ProductionLotsView({
                 <button onClick={() => setStageTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-3.5 text-xs max-h-[82vh] overflow-y-auto">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-700 flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-indigo-600" />
                     {stWorkers.length > 0 ? `Multiple ${stage.label} Workers (${stWorkers.length})` : `Assign ${stage.label} Person`}
                   </span>
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px]">
+                    Lot Limit: {stageMaxQty} pcs
+                  </span>
+                </div>
+                <div className="flex justify-end">
                   {stWorkers.length === 0 ? (
                     <button
                       type="button"
@@ -859,18 +873,19 @@ export default function ProductionLotsView({
                     <div className="flex items-center justify-between">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const rem = Math.max(0, stageMaxQty - inQ);
                           setStWorkers((p) => [
                             ...p,
-                            { worker_id: list[0]?.id || '', input_qty: '0', output_qty: '0', rejection_qty: '0', rate_per_pc: String(list[0]?.default_rate || stRate || 0) },
-                          ])
-                        }
+                            { worker_id: list[0]?.id || '', input_qty: String(rem), output_qty: String(rem), rejection_qty: '0', rate_per_pc: String(list[0]?.default_rate || stRate || 0) },
+                          ]);
+                        }}
                         className="text-xs font-bold text-indigo-600 hover:underline"
                       >
                         + Add Another Worker
                       </button>
-                      <span className="text-[11px] font-bold text-slate-600">
-                        Total In: <b>{inQ}</b> · Out: <b className="text-emerald-700">{outQ}</b> · Wages: <b>₹{totalMultiWage.toLocaleString('en-IN')}</b>
+                      <span className={`text-[11px] font-bold ${exceedsLimit ? 'text-rose-600' : 'text-slate-600'}`}>
+                        Total In: <b>{inQ}/{stageMaxQty}</b> · Out: <b className="text-emerald-700">{outQ}</b> · Wages: <b>₹{totalMultiWage.toLocaleString('en-IN')}</b>
                       </span>
                     </div>
                   </div>
@@ -917,6 +932,15 @@ export default function ProductionLotsView({
                   </>
                 )}
 
+                {exceedsLimit && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      Total allocated ({Math.max(inQ, outQ + rejQ)} pcs) exceeds available lot pieces ({stageMaxQty} pcs). Reduce quantities to continue.
+                    </span>
+                  </div>
+                )}
+
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
                   <span className="font-semibold text-amber-900 flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Stage Shortage:
@@ -938,15 +962,17 @@ export default function ProductionLotsView({
                   )}
                   <button
                     type="button"
+                    disabled={exceedsLimit}
                     onClick={() => handleStageSubmit('assign')}
-                    className="flex-1 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 font-bold"
+                    className="flex-1 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 font-bold disabled:opacity-40"
                   >
                     Assign Only
                   </button>
                   <button
                     type="button"
+                    disabled={exceedsLimit}
                     onClick={() => handleStageSubmit('complete')}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-40"
                   >
                     Complete Stage
                   </button>
