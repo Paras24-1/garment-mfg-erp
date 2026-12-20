@@ -221,6 +221,14 @@ export default function ProductionLotsView({
   const handleStageSubmit = async (mode: 'assign' | 'complete' | 'skip') => {
     if (!stageTarget) return;
     const isMulti = mode !== 'skip' && stWorkers.length > 0;
+    const stIdx = stageTarget.lot.stages.findIndex((x) => x.stage === stageTarget.stage.stage);
+    let stageMaxQty = Number(stageTarget.lot.issued_qty) || 0;
+    for (let i = stIdx - 1; i >= 0; i--) {
+      if (stageTarget.lot.stages[i].status === 'completed' || stageTarget.lot.stages[i].status === 'skipped') {
+        stageMaxQty = Number(stageTarget.lot.stages[i].output_qty) || 0;
+        break;
+      }
+    }
     const res = await fetch('/api/erp/lots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -233,18 +241,18 @@ export default function ProductionLotsView({
           ? {
               workers: stWorkers.map((r) => ({
                 worker_id: r.worker_id,
-                input_qty: Number(r.input_qty) || 0,
+                input_qty: Number(r.output_qty) || 0,
                 output_qty: Number(r.output_qty) || 0,
-                rejection_qty: Number(r.rejection_qty) || 0,
+                rejection_qty: 0,
                 rate_per_pc: Number(r.rate_per_pc) || 0,
               })),
             }
           : {
               worker_id: stWorkerId,
               rate_per_pc: Number(stRate) || 0,
-              input_qty: Number(stInputQty) || 0,
+              input_qty: stageMaxQty,
               output_qty: Number(stOutputQty) || 0,
-              rejection_qty: Number(stRejQty) || 0,
+              rejection_qty: 0,
             }),
         notes: stNotes,
       }),
@@ -728,18 +736,6 @@ export default function ProductionLotsView({
         const { lot, stage } = stageTarget;
         const stageWorkers = workers.filter((w) => w.stage === stage.stage);
         const list = stageWorkers.length > 0 ? stageWorkers : workers;
-        const inQ = stWorkers.length > 0
-          ? Math.max(1, stWorkers.reduce((s, r) => s + (Number(r.input_qty) || 0), 0))
-          : Math.max(1, Number(stInputQty) || 1);
-        const outQ = stWorkers.length > 0
-          ? stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0), 0)
-          : Number(stOutputQty) || 0;
-        const rejQ = stWorkers.length > 0
-          ? stWorkers.reduce((s, r) => s + (Number(r.rejection_qty) || 0), 0)
-          : Number(stRejQty) || 0;
-        const shortQ = Math.max(0, inQ - (outQ + rejQ));
-        const shortPct = ((shortQ / inQ) * 100).toFixed(2);
-        const totalMultiWage = stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0) * (Number(r.rate_per_pc) || 0), 0);
         const stIdx = lot.stages.findIndex((x) => x.stage === stage.stage);
         let stageMaxQty = Number(lot.issued_qty) || 0;
         for (let i = stIdx - 1; i >= 0; i--) {
@@ -748,7 +744,13 @@ export default function ProductionLotsView({
             break;
           }
         }
-        const exceedsLimit = inQ > stageMaxQty || outQ + rejQ > stageMaxQty;
+        const outQ = stWorkers.length > 0
+          ? stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0), 0)
+          : Number(stOutputQty) || 0;
+        const shortQ = Math.max(0, stageMaxQty - outQ);
+        const shortPct = stageMaxQty > 0 ? ((shortQ / stageMaxQty) * 100).toFixed(2) : '0.00';
+        const totalMultiWage = stWorkers.reduce((s, r) => s + (Number(r.output_qty) || 0) * (Number(r.rate_per_pc) || 0), 0);
+        const exceedsLimit = outQ > stageMaxQty;
 
         return (
           <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm overflow-y-auto">
@@ -829,42 +831,25 @@ export default function ProductionLotsView({
                             </button>
                           )}
                         </div>
-                        <div className="grid grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="text-[10px] text-slate-500 font-semibold">Input</label>
+                            <label className="text-[10px] text-emerald-700 font-semibold">Quantity (pcs)</label>
                             <input
                               type="number"
-                              value={row.input_qty}
-                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, input_qty: e.target.value } : r)))}
-                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold"
+                              min={0}
+                              value={row.output_qty}
+                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, output_qty: e.target.value, input_qty: e.target.value } : r)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border bg-white font-black text-emerald-700"
                             />
                           </div>
                           <div>
-                            <label className="text-[10px] text-slate-500 font-semibold">Rate ₹</label>
+                            <label className="text-[10px] text-slate-500 font-semibold">Rate (₹/pc)</label>
                             <input
                               type="number"
                               step="any"
                               value={row.rate_per_pc}
                               onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, rate_per_pc: e.target.value } : r)))}
-                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-emerald-700 font-semibold">Output</label>
-                            <input
-                              type="number"
-                              value={row.output_qty}
-                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, output_qty: e.target.value } : r)))}
-                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-black text-emerald-700"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-rose-700 font-semibold">Reject</label>
-                            <input
-                              type="number"
-                              value={row.rejection_qty}
-                              onChange={(e) => setStWorkers((p) => p.map((r, i) => (i === idx ? { ...r, rejection_qty: e.target.value } : r)))}
-                              className="w-full px-2 py-1.5 rounded-lg border bg-white font-bold text-rose-700"
+                              className="w-full px-2.5 py-1.5 rounded-lg border bg-white font-bold"
                             />
                           </div>
                         </div>
@@ -874,7 +859,7 @@ export default function ProductionLotsView({
                       <button
                         type="button"
                         onClick={() => {
-                          const rem = Math.max(0, stageMaxQty - inQ);
+                          const rem = Math.max(0, stageMaxQty - outQ);
                           setStWorkers((p) => [
                             ...p,
                             { worker_id: list[0]?.id || '', input_qty: String(rem), output_qty: String(rem), rejection_qty: '0', rate_per_pc: String(list[0]?.default_rate || stRate || 0) },
@@ -885,7 +870,7 @@ export default function ProductionLotsView({
                         + Add Another Worker
                       </button>
                       <span className={`text-[11px] font-bold ${exceedsLimit ? 'text-rose-600' : 'text-slate-600'}`}>
-                        Total In: <b>{inQ}/{stageMaxQty}</b> · Out: <b className="text-emerald-700">{outQ}</b> · Wages: <b>₹{totalMultiWage.toLocaleString('en-IN')}</b>
+                        Total: <b className="text-emerald-700">{outQ}/{stageMaxQty}</b> · Wages: <b>₹{totalMultiWage.toLocaleString('en-IN')}</b>
                       </span>
                     </div>
                   </div>
@@ -903,30 +888,19 @@ export default function ProductionLotsView({
                       >
                         <option value="">— Select Worker / Unit —</option>
                         {list.map((w) => (
-                          <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
+                          <option key={w.id} value={w.id}>{w.name}</option>
                         ))}
                       </select>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="font-semibold block mb-1">Input Qty</label>
-                        <input type="number" value={stInputQty} onChange={(e) => setStInputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                        <label className="font-semibold block mb-1 text-emerald-700">Quantity (pcs) *</label>
+                        <input type="number" min={0} value={stOutputQty} onChange={(e) => setStOutputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black text-emerald-700" />
                       </div>
                       <div>
                         <label className="font-semibold block mb-1">Rate (₹/pc)</label>
                         <input type="number" step="any" value={stRate} onChange={(e) => setStRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="font-semibold block mb-1 text-emerald-700">Output / Received Qty</label>
-                        <input type="number" value={stOutputQty} onChange={(e) => setStOutputQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black text-emerald-700" />
-                      </div>
-                      <div>
-                        <label className="font-semibold block mb-1 text-rose-700">Rejection Qty</label>
-                        <input type="number" value={stRejQty} onChange={(e) => setStRejQty(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold text-rose-700" />
                       </div>
                     </div>
                   </>
@@ -936,14 +910,14 @@ export default function ProductionLotsView({
                   <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 font-bold flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>
-                      Total allocated ({Math.max(inQ, outQ + rejQ)} pcs) exceeds available lot pieces ({stageMaxQty} pcs). Reduce quantities to continue.
+                      Entered quantity ({outQ} pcs) exceeds available lot pieces ({stageMaxQty} pcs). Reduce quantities to continue.
                     </span>
                   </div>
                 )}
 
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
                   <span className="font-semibold text-amber-900 flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Stage Shortage:
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Auto Shortage / Rejection:
                   </span>
                   <span className="font-black text-rose-600">{shortQ} pcs ({shortPct}%)</span>
                 </div>

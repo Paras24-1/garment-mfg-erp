@@ -338,6 +338,7 @@ export async function POST(req: Request) {
           return NextResponse.json({ success: true, lot: updated });
         }
 
+        const stageShort = Math.max(0, stageMaxQty - (totalOut + totalRej));
         lot.stages[stIdx] = {
           ...stage,
           status: 'completed',
@@ -345,11 +346,11 @@ export async function POST(req: Request) {
           worker_name: summaryNames,
           workers: allocs,
           rate_per_pc: avgRate,
-          input_qty: totalIn,
+          input_qty: stageMaxQty,
           output_qty: totalOut,
           rejection_qty: totalRej,
-          shortage_qty: totalShort,
-          shortage_pct: totalIn > 0 ? Number(((totalShort / totalIn) * 100).toFixed(2)) : 0,
+          shortage_qty: stageShort,
+          shortage_pct: stageMaxQty > 0 ? Number(((stageShort / stageMaxQty) * 100).toFixed(2)) : 0,
           wage_amount: totalWage,
           date_in: stage.date_in || dateStamp,
           date_out: dateStamp,
