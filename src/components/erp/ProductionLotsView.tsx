@@ -173,7 +173,6 @@ export default function ProductionLotsView({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'issue_lot',
-        lot_no: Number(lotNo) || undefined,
         article_id: articleId,
         issued_qty: Number(issuedQty) || 0,
         cutting_worker_id: cuttingWorkerId,
@@ -652,8 +651,10 @@ export default function ProductionLotsView({
             <form onSubmit={handleIssueLot} className="p-5 space-y-4 overflow-y-auto text-xs">
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="font-semibold block mb-1">Lot #</label>
-                  <input type="number" required value={lotNo} onChange={(e) => setLotNo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black" />
+                  <label className="font-semibold block mb-1">Lot # (Auto)</label>
+                  <div className="w-full px-3 py-2 rounded-xl border bg-slate-100 text-slate-700 font-mono font-black">
+                    #{lotNo}
+                  </div>
                 </div>
                 <div className="col-span-2">
                   <label className="font-semibold block mb-1">Select Article * (No Typing)</label>

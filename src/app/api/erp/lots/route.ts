@@ -65,10 +65,7 @@ export async function POST(req: Request) {
       const issuedQty = Math.max(1, Number(body.issued_qty) || 0);
       if (issuedQty <= 0) return NextResponse.json({ success: false, error: 'Issued Qty must be > 0' }, { status: 400 });
 
-      const lotNo = Number(body.lot_no) || lots.reduce((m, l) => Math.max(m, Number(l.lot_no) || 0), 0) + 1;
-      if (lots.some((l) => Number(l.lot_no) === lotNo)) {
-        return NextResponse.json({ success: false, error: `Lot #${lotNo} already exists` }, { status: 400 });
-      }
+      const lotNo = lots.reduce((m, l) => Math.max(m, Number(l.lot_no) || 0), 0) + 1;
 
       // Validate & compute fabric consumption
       const reqFabs = Array.isArray(body.fabrics_used) ? body.fabrics_used : [];
