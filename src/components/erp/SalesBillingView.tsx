@@ -72,6 +72,8 @@ export default function SalesBillingView({
   const [rcpAmt, setRcpAmt] = useState(preselectedPayCustomer ? String(preselectedPayCustomer.balance_due || 0) : '');
   const [rcpMode, setRcpMode] = useState('Bank / UPI');
   const [rcpNotes, setRcpNotes] = useState('');
+  const [rcpInvoiceId, setRcpInvoiceId] = useState('');
+  const [rcpInvoiceNo, setRcpInvoiceNo] = useState('');
 
   // Sales Return / Credit Note Modal
   const [showReturnModal, setShowReturnModal] = useState(false);
@@ -328,15 +330,18 @@ export default function SalesBillingView({
       body: JSON.stringify({
         action: 'receive_payment',
         customer_id: payTarget.id,
+        invoice_id: rcpInvoiceId || undefined,
         amount: Number(rcpAmt) || 0,
         mode: rcpMode,
-        notes: rcpNotes,
+        notes: rcpNotes || (rcpInvoiceNo ? `Against ${rcpInvoiceNo}` : ''),
       }),
     });
     const json = await res.json();
     if (json.success) {
       onToast(`Received ${json.receipt.id} (₹${json.receipt.amount}) from ${payTarget.name}`);
       setPayTarget(null);
+      setRcpInvoiceId('');
+      setRcpInvoiceNo('');
       onClearPreselectedPay?.();
       setRcpAmt(''); setRcpNotes('');
       await onRefresh();
@@ -718,7 +723,7 @@ export default function SalesBillingView({
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
                         <button
-                          onClick={() => { setPayTarget(c); setRcpAmt(String(Math.max(0, c.balance_due || 0))); }}
+                          onClick={() => { setPayTarget(c); setRcpInvoiceId(''); setRcpInvoiceNo(''); setRcpAmt(String(Math.max(0, c.balance_due || 0))); }}
                           className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
                         >
                           <IndianRupee className="w-3 h-3" /> Receive
@@ -827,6 +832,27 @@ export default function SalesBillingView({
                       }`}>{inv.status}</span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      {inv.balance_due > 0 && (
+                        <button
+                          onClick={() => {
+                            const cust = customers.find((c) => c.id === inv.customer_id) || {
+                              id: inv.customer_id,
+                              name: inv.customer_name,
+                              phone: '',
+                              city: '',
+                              credit_days: 15,
+                            };
+                            setPayTarget(cust as Customer);
+                            setRcpInvoiceId(inv.id);
+                            setRcpInvoiceNo(inv.invoice_no);
+                            setRcpAmt(String(inv.balance_due));
+                            setRcpNotes(`Against ${inv.invoice_no}`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                        >
+                          <IndianRupee className="w-3 h-3" /> Receive
+                        </button>
+                      )}
                       <button onClick={() => setPrintInv(inv)} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
                         <Printer className="w-3 h-3 inline mr-1" />Print
                       </button>
@@ -1137,8 +1163,11 @@ export default function SalesBillingView({
         <div className="fixed inset-0 z-[225] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
-              <span className="text-sm font-bold">Receive Payment — {payTarget.name}</span>
-              <button onClick={() => { setPayTarget(null); onClearPreselectedPay?.(); }}><X className="w-4 h-4 text-slate-400" /></button>
+              <div>
+                <span className="text-sm font-bold block">Receive Payment — {payTarget.name}</span>
+                {rcpInvoiceNo && <span className="text-[11px] text-emerald-400 font-semibold">Against Invoice: {rcpInvoiceNo}</span>}
+              </div>
+              <button onClick={() => { setPayTarget(null); setRcpInvoiceId(''); setRcpInvoiceNo(''); onClearPreselectedPay?.(); }}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
             <form onSubmit={handleReceivePayment} className="p-5 space-y-3 text-xs">
               <div>
