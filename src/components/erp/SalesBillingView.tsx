@@ -904,7 +904,33 @@ export default function SalesBillingView({
                         <Printer className="w-3 h-3 inline mr-1" />Print
                       </button>
                       <button
-                        onClick={() => setEditItem({ type: 'invoice', data: { id: inv.id, date: inv.date, due_date: inv.due_date, discount: inv.discount, tax: inv.tax ?? 0, payment_mode: inv.payment_mode, notes: inv.notes } })}
+                        onClick={() => {
+                          const linkedRcpts = customerPayments
+                            .filter((cp) => cp.invoice_id === inv.id)
+                            .reduce((s, cp) => s + (Number(cp.amount) || 0), 0);
+                          const directPaid = Math.max(0, (Number(inv.paid_amount) || 0) - linkedRcpts);
+                          setEditItem({
+                            type: 'invoice',
+                            data: {
+                              id: inv.id,
+                              invoice_no: inv.invoice_no,
+                              customer_id: inv.customer_id,
+                              date: inv.date,
+                              due_date: inv.due_date,
+                              items: (inv.items || []).map((it) => ({
+                                article_id: it.article_id,
+                                qty: String(it.qty),
+                                rate: String(it.rate),
+                              })),
+                              discount: inv.discount,
+                              tax: inv.tax ?? 0,
+                              paid_amount: directPaid,
+                              linked_rcpts: linkedRcpts,
+                              payment_mode: inv.payment_mode,
+                              notes: inv.notes || '',
+                            },
+                          });
+                        }}
                         title="Edit Invoice"
                         className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
                       >
@@ -955,12 +981,14 @@ export default function SalesBillingView({
       {/* EDIT CUSTOMER / INVOICE MODAL */}
       {editItem && (
         <div className="fixed inset-0 z-[230] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
-              <span className="text-sm font-bold capitalize">Edit {editItem.type}</span>
-              <button onClick={() => setEditItem(null)}><X className="w-4 h-4 text-slate-400" /></button>
+          <div className={`w-full ${editItem.type === 'invoice' ? 'max-w-lg' : 'max-w-md'} rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}>
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between shrink-0">
+              <span className="text-sm font-bold capitalize">
+                Edit {editItem.type}{editItem.data.invoice_no ? ` — ${editItem.data.invoice_no}` : ''}
+              </span>
+              <button type="button" onClick={() => setEditItem(null)}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
-            <form onSubmit={handleSaveEdit} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSaveEdit} className="p-5 space-y-3 text-xs overflow-y-auto">
               {editItem.type === 'customer' ? (
                 <>
                   <input required value={editItem.data.name || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, name: e.target.value } })} placeholder="Customer Name *" className="w-full px-3 py-2 rounded-xl border font-bold" />
@@ -973,8 +1001,25 @@ export default function SalesBillingView({
                     <input type="number" value={editItem.data.credit_days ?? 15} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, credit_days: e.target.value } })} placeholder="Credit Days" className="px-3 py-2 rounded-xl border" />
                   </div>
                 </>
-              ) : (
+              ) : (() => {
+                const editItems: Array<{ article_id: string; qty: string; rate: string }> = editItem.data.items || [];
+                const editSub = editItems.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.rate) || 0), 0);
+                const editNet = Math.max(0, editSub - (Number(editItem.data.discount) || 0) + (Number(editItem.data.tax) || 0));
+                const editTotalPaid = (Number(editItem.data.paid_amount) || 0) + (Number(editItem.data.linked_rcpts) || 0);
+                return (
                 <>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Customer *</label>
+                    <select
+                      value={editItem.data.customer_id || ''}
+                      onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, customer_id: e.target.value } })}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold"
+                    >
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}{c.city ? ` (${c.city})` : ''}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-bold text-slate-600">Date</label>
@@ -985,7 +1030,84 @@ export default function SalesBillingView({
                       <input type="date" value={editItem.data.due_date || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, due_date: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border" />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800">Products</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstArt = articles[0];
+                          if (firstArt) {
+                            setEditItem({
+                              ...editItem,
+                              data: {
+                                ...editItem.data,
+                                items: [...editItems, { article_id: firstArt.id, qty: '1', rate: String(firstArt.wholesale_rate || 0) }],
+                              },
+                            });
+                          }
+                        }}
+                        className="text-[11px] font-bold text-indigo-600 hover:underline"
+                      >
+                        + Add Product Row
+                      </button>
+                    </div>
+                    {editItems.map((row, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <select
+                          required
+                          value={row.article_id}
+                          onChange={(e) => {
+                            const art = articles.find((a) => a.id === e.target.value);
+                            const next = editItems.map((r, i) => (i === idx ? { ...r, article_id: e.target.value, rate: String(art?.wholesale_rate || r.rate) } : r));
+                            setEditItem({ ...editItem, data: { ...editItem.data, items: next } });
+                          }}
+                          className="col-span-6 px-2.5 py-2 rounded-lg border bg-white font-bold"
+                        >
+                          {articles.map((a) => (
+                            <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={row.qty}
+                          onChange={(e) => {
+                            const next = editItems.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r));
+                            setEditItem({ ...editItem, data: { ...editItem.data, items: next } });
+                          }}
+                          placeholder="Qty"
+                          className="col-span-2 px-2 py-2 rounded-lg border bg-white font-bold text-center"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          required
+                          value={row.rate}
+                          onChange={(e) => {
+                            const next = editItems.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r));
+                            setEditItem({ ...editItem, data: { ...editItem.data, items: next } });
+                          }}
+                          placeholder="Rate"
+                          className="col-span-3 px-2 py-2 rounded-lg border bg-white font-bold"
+                        />
+                        {editItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = editItems.filter((_, i) => i !== idx);
+                              setEditItem({ ...editItem, data: { ...editItem.data, items: next } });
+                            }}
+                            className="col-span-1 text-rose-600 font-bold text-center"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div>
                       <label className="text-[11px] font-bold text-slate-600">Discount (₹)</label>
                       <input type="number" min={0} value={editItem.data.discount ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, discount: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
@@ -994,10 +1116,33 @@ export default function SalesBillingView({
                       <label className="text-[11px] font-bold text-slate-600">Tax (₹)</label>
                       <input type="number" min={0} value={editItem.data.tax ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, tax: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
                     </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600">Paid at Billing</label>
+                      <input type="number" min={0} value={editItem.data.paid_amount ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, paid_amount: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold text-emerald-700" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600">Mode</label>
+                      <select
+                        value={editItem.data.payment_mode || 'Credit'}
+                        onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, payment_mode: e.target.value } })}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                      >
+                        <option value="Credit">Credit</option>
+                        <option value="Cash">Cash</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Bank Transfer">Bank</option>
+                      </select>
+                    </div>
                   </div>
                   <input value={editItem.data.notes || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, notes: e.target.value } })} placeholder="Notes" className="w-full px-3 py-2 rounded-xl border" />
+                  <div className="p-3 rounded-xl bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-300">Net: <b className="text-white">₹{editNet.toLocaleString('en-IN')}</b></span>
+                    <span className="text-emerald-300">Paid: <b>₹{editTotalPaid.toLocaleString('en-IN')}</b></span>
+                    <span className="text-amber-300 font-bold">Due: ₹{Math.max(0, editNet - editTotalPaid).toLocaleString('en-IN')}</span>
+                  </div>
                 </>
-              )}
+                );
+              })()}
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setEditItem(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold">Save Changes</button>

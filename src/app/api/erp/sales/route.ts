@@ -275,24 +275,79 @@ export async function PATCH(req: Request) {
     }
 
     if (body.type === 'invoice') {
-      const sales = await readStore<any[]>(SALES_KEY, SALES_FILE, []);
+      const [sales, customers, articles] = await Promise.all([
+        readStore<any[]>(SALES_KEY, SALES_FILE, []),
+        readStore<any[]>(CUST_KEY, CUST_FILE, []),
+        readStore<any[]>('mfg:articles', 'articles.json', []),
+      ]);
       const idx = sales.findIndex((s) => s.id === body.id);
       if (idx === -1) return NextResponse.json({ success: false, error: 'Invoice not found' }, { status: 404 });
-      const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : sales[idx].discount;
-      const tax = body.tax !== undefined ? Math.max(0, Number(body.tax) || 0) : (Number(sales[idx].tax) || 0);
-      const net = Math.max(0, (Number(sales[idx].subtotal) || 0) - discount + tax);
+
+      const existing = sales[idx];
+      let nextCustomerId = existing.customer_id;
+      let nextCustomerName = existing.customer_name;
+      if (body.customer_id) {
+        const cust = customers.find((c) => c.id === body.customer_id);
+        if (cust) {
+          nextCustomerId = cust.id;
+          nextCustomerName = cust.name;
+        }
+      }
+
+      let nextItems = existing.items || [];
+      if (Array.isArray(body.items)) {
+        const rebuilt: any[] = [];
+        for (const reqItem of body.items) {
+          const art = articles.find((a) => a.id === reqItem.article_id);
+          const q = Math.max(0, Number(reqItem.qty) || 0);
+          if (!art || q <= 0) continue;
+          const rate = Number(reqItem.rate ?? art.wholesale_rate ?? 0) || 0;
+          rebuilt.push({
+            article_id: art.id,
+            article_code: art.code,
+            article_name: art.name,
+            barcode: art.barcode,
+            qty: q,
+            rate,
+            amount: q * rate,
+          });
+        }
+        if (rebuilt.length === 0) {
+          return NextResponse.json({ success: false, error: 'Invoice must have at least 1 product with qty > 0' }, { status: 400 });
+        }
+        nextItems = rebuilt;
+      }
+
+      const subtotal = nextItems.reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0);
+      const totalQty = nextItems.reduce((s: number, i: any) => s + (Number(i.qty) || 0), 0);
+      const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : (Number(existing.discount) || 0);
+      const tax = body.tax !== undefined ? Math.max(0, Number(body.tax) || 0) : (Number(existing.tax) || 0);
+      const net = Math.max(0, subtotal - discount + tax);
+      const paidAmount = body.paid_amount !== undefined
+        ? Math.min(net, Math.max(0, Number(body.paid_amount) || 0))
+        : Math.min(net, Math.max(0, Number(existing.paid_amount) || 0));
+      const balanceDue = Math.max(0, net - paidAmount);
+
       sales[idx] = {
-        ...sales[idx],
-        date: body.date || sales[idx].date,
-        due_date: body.due_date || sales[idx].due_date,
+        ...existing,
+        customer_id: nextCustomerId,
+        customer_name: nextCustomerName,
+        date: body.date || existing.date,
+        due_date: body.due_date || existing.due_date,
+        items: nextItems,
+        total_qty: totalQty,
+        subtotal,
         discount,
         tax,
         net_amount: net,
-        payment_mode: body.payment_mode ?? sales[idx].payment_mode,
-        notes: body.notes !== undefined ? String(body.notes).trim() : sales[idx].notes,
+        paid_amount: paidAmount,
+        balance_due: balanceDue,
+        payment_mode: body.payment_mode ?? existing.payment_mode,
+        status: balanceDue <= 0 ? 'Paid' : paidAmount > 0 ? 'Partial' : 'Pending',
+        notes: body.notes !== undefined ? String(body.notes).trim() : existing.notes,
       };
       await writeStore(SALES_KEY, SALES_FILE, sales);
-      await logAudit(req, { action: 'EDIT', entity_type: 'invoice', entity_id: sales[idx].id, label: `Edited ${sales[idx].invoice_no}`, details: `Net ₹${net} · Due ${sales[idx].due_date}` });
+      await logAudit(req, { action: 'EDIT', entity_type: 'invoice', entity_id: sales[idx].id, label: `Edited ${sales[idx].invoice_no}`, details: `${nextCustomerName} · Net ₹${net} · Due ${sales[idx].due_date}` });
       return NextResponse.json({ success: true, invoice: sales[idx] });
     }
 
