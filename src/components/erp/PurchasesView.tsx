@@ -258,27 +258,43 @@ export default function PurchasesView({
 
   const handlePayVendor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payVendorTarget) return;
-    const res = await fetch('/api/erp/purchases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'pay_vendor',
-        vendor_id: payVendorTarget.id,
-        amount: Number(payAmt) || 0,
-        mode: payMode,
-        notes: payNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Recorded ${json.payment.id} to ${payVendorTarget.name}`);
-      setPayVendorTarget(null);
-      setPayAmt(''); setPayNotes('');
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Payment failed');
+    if (saving || !payVendorTarget) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/purchases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'pay_vendor',
+          vendor_id: payVendorTarget.id,
+          amount: Number(payAmt) || 0,
+          mode: payMode,
+          notes: payNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Recorded ${json.payment.id} to ${payVendorTarget.name}`);
+        setPayVendorTarget(null);
+        setPayAmt(''); setPayNotes('');
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Payment failed');
+      }
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const openPayForBill = (vendorId: string, billAmount: number, note: string) => {
+    const v = vendors.find((x) => x.id === vendorId) || vendors[0];
+    if (!v) {
+      onToast('Vendor not found');
+      return;
+    }
+    setPayVendorTarget(v);
+    setPayAmt(String(Math.max(0, billAmount || v.balance_due || 0)));
+    setPayNotes(note);
   };
 
   const handleDelete = async (type: 'fabric' | 'material' | 'vendor' | 'vendor_payment', id: string, label: string) => {
@@ -375,6 +391,19 @@ export default function PurchasesView({
           >
             <Plus className="w-3.5 h-3.5" /> Purchase Raw Material
           </button>
+          {canPay && vendors.length > 0 && (
+            <button
+              onClick={() => {
+                const v = vendors.find((x) => (x.balance_due || 0) > 0) || vendors[0];
+                setPayVendorTarget(v);
+                setPayAmt(String(Math.max(0, v.balance_due || 0)));
+                setPayNotes('');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1"
+            >
+              <IndianRupee className="w-3.5 h-3.5" /> Pay Vendor
+            </button>
+          )}
         </div>
       </div>
 
@@ -467,6 +496,15 @@ export default function PurchasesView({
                           title="Return fabric to vendor (GR)"
                         >
                           <RotateCcw className="w-3 h-3" /> GR
+                        </button>
+                      )}
+                      {canPay && (
+                        <button
+                          onClick={() => openPayForBill(f.vendor_id, f.total_amount, `Against ${f.bill_no || f.id} (${f.fabric_name})`)}
+                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                          title="Pay Vendor for this Fabric Bill"
+                        >
+                          <IndianRupee className="w-3 h-3" /> Pay
                         </button>
                       )}
                       <button
@@ -569,6 +607,15 @@ export default function PurchasesView({
                     <td className="px-4 py-3 text-right">₹{m.rate}</td>
                     <td className="px-4 py-3 text-right font-bold">₹{m.total_amount.toLocaleString('en-IN')}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      {canPay && (
+                        <button
+                          onClick={() => openPayForBill(m.vendor_id, m.total_amount, `Against ${m.bill_no || m.id} (${m.item_name})`)}
+                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                          title="Pay Vendor for this Material Bill"
+                        >
+                          <IndianRupee className="w-3 h-3" /> Pay
+                        </button>
+                      )}
                       <button
                         onClick={() => setEditItem({ type: 'material', data: { id: m.id, bill_no: m.bill_no, date: m.date, category: m.category, item_name: m.item_name, unit: m.unit, qty: m.qty, rate: m.rate, notes: m.notes } })}
                         title="Edit Raw Material"
@@ -1029,6 +1076,26 @@ export default function PurchasesView({
             </div>
             <form onSubmit={handlePayVendor} className="p-5 space-y-3 text-xs">
               <div>
+                <label className="font-semibold block mb-1">Vendor</label>
+                <select
+                  value={payVendorTarget.id}
+                  onChange={(e) => {
+                    const v = vendors.find((x) => x.id === e.target.value);
+                    if (v) {
+                      setPayVendorTarget(v);
+                      setPayAmt(String(Math.max(0, v.balance_due || 0)));
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border bg-white font-bold"
+                >
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} (Due: ₹{Math.max(0, v.balance_due || 0).toLocaleString('en-IN')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label className="font-semibold block mb-1">Amount (₹)</label>
                 <input type="number" required min={1} value={payAmt} onChange={(e) => setPayAmt(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-black text-base" />
               </div>
@@ -1044,7 +1111,9 @@ export default function PurchasesView({
               <input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} placeholder="Bill ref / notes" className="w-full px-3 py-2 rounded-xl border" />
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setPayVendorTarget(null)} className="flex-1 py-2 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold">Record Payment</button>
+                <button type="submit" disabled={saving} className="flex-1 py-2 rounded-xl bg-emerald-600 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Recording...' : 'Record Payment'}
+                </button>
               </div>
             </form>
           </div>
