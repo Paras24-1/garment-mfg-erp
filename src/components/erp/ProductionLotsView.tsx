@@ -95,27 +95,33 @@ export default function ProductionLotsView({
   const [elNotes, setElNotes] = useState('');
   const [addMatLot, setAddMatLot] = useState<ProductionLot | null>(null);
   const [extraMatRows, setExtraMatRows] = useState<Array<{ material_id: string; qty: string }>>([]);
+  const [saving, setSaving] = useState(false);
 
   const handleSaveExtraMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addMatLot) return;
-    const res = await fetch('/api/erp/lots', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'add_lot_material',
-        lot_no: addMatLot.lot_no,
-        items: extraMatRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Added raw material(s) to Lot #${addMatLot.lot_no}`);
-      setAddMatLot(null);
-      setExtraMatRows([]);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to add raw material');
+    if (saving || !addMatLot) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/lots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_lot_material',
+          lot_no: addMatLot.lot_no,
+          items: extraMatRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Added raw material(s) to Lot #${addMatLot.lot_no}`);
+        setAddMatLot(null);
+        setExtraMatRows([]);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to add raw material');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -171,28 +177,34 @@ export default function ProductionLotsView({
 
   const handleIssueLot = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/erp/lots', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'issue_lot',
-        date: lotDate,
-        article_id: articleId,
-        issued_qty: Number(issuedQty) || 0,
-        cutting_worker_id: cuttingWorkerId,
-        cutting_rate: Number(cuttingRate) || 0,
-        fabrics_used: fabRows.map((r) => ({ fabric_id: r.fabric_id, qty: Number(r.qty) || 0 })),
-        materials_used: matRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
-        notes: lotNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Issued Lot #${json.lot.lot_no} (${json.lot.article_code})`);
-      setShowIssueModal(false);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Could not issue lot');
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/lots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'issue_lot',
+          date: lotDate,
+          article_id: articleId,
+          issued_qty: Number(issuedQty) || 0,
+          cutting_worker_id: cuttingWorkerId,
+          cutting_rate: Number(cuttingRate) || 0,
+          fabrics_used: fabRows.map((r) => ({ fabric_id: r.fabric_id, qty: Number(r.qty) || 0 })),
+          materials_used: matRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
+          notes: lotNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Issued Lot #${json.lot.lot_no} (${json.lot.article_code})`);
+        setShowIssueModal(false);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Could not issue lot');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -734,7 +746,7 @@ export default function ProductionLotsView({
                   </button>
                 </div>
                 {fabRows.map((row, idx) => (
-                  <div key={idx} className="grid grid-cols-3 gap-2">
+                  <div key={idx} className="grid grid-cols-4 gap-2 items-center">
                     <select
                       value={row.fabric_id}
                       onChange={(e) => setFabRows((p) => p.map((r, i) => (i === idx ? { ...r, fabric_id: e.target.value } : r)))}
@@ -752,8 +764,11 @@ export default function ProductionLotsView({
                       value={row.qty}
                       onChange={(e) => setFabRows((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
                       placeholder="Qty used"
-                      className="px-2.5 py-2 rounded-lg border bg-white font-bold"
+                      className={`${fabRows.length > 1 ? 'col-span-1' : 'col-span-2'} px-2.5 py-2 rounded-lg border bg-white font-bold`}
                     />
+                    {fabRows.length > 1 && (
+                      <button type="button" onClick={() => setFabRows((p) => p.filter((_, i) => i !== idx))} className="text-rose-600 font-bold">Remove</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -814,7 +829,9 @@ export default function ProductionLotsView({
 
               <div className="flex gap-2">
                 <button type="button" onClick={() => setShowIssueModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Issue Lot to Cutting</button>
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Issuing...' : 'Issue Lot to Cutting'}
+                </button>
               </div>
             </form>
           </div>
@@ -908,7 +925,7 @@ export default function ProductionLotsView({
                           >
                             <option value="">{list.length === 0 ? `No ${stage.label} worker added yet` : `— Select ${stage.label} #${idx + 1} —`}</option>
                             {list.map((w) => (
-                              <option key={w.id} value={w.id}>{w.name} (₹{w.default_rate}/pc)</option>
+                              <option key={w.id} value={w.id}>{w.name}</option>
                             ))}
                           </select>
                           {stWorkers.length > 1 && (
@@ -1061,22 +1078,22 @@ export default function ProductionLotsView({
       {/* ADD RAW MATERIAL TO EXISTING LOT MODAL */}
       {addMatLot && (
         <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between shrink-0">
               <span className="text-sm font-bold">Add Raw Material — Lot #{addMatLot.lot_no}</span>
-              <button onClick={() => setAddMatLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
+              <button type="button" onClick={() => setAddMatLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
-            <form onSubmit={handleSaveExtraMaterial} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSaveExtraMaterial} className="p-5 space-y-3 text-xs overflow-y-auto">
               <div className="text-[11px] text-slate-500">
                 Attach Packing Boxes, Buttons, Zips, Labels, etc. to <b>{addMatLot.article_code}</b> ({addMatLot.issued_qty} pcs). Cost/pc updates automatically.
               </div>
               {extraMatRows.map((row, idx) => (
-                <div key={idx} className="grid grid-cols-5 gap-2 items-center">
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                   <select
                     required
                     value={row.material_id}
                     onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value } : r)))}
-                    className="col-span-3 px-2.5 py-2 rounded-xl border bg-white font-bold"
+                    className="col-span-7 px-2.5 py-2 rounded-xl border bg-white font-bold"
                   >
                     <option value="">— Select Trim / Material —</option>
                     {inStockMaterials.map((m) => (
@@ -1093,8 +1110,18 @@ export default function ProductionLotsView({
                     value={row.qty}
                     onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
                     placeholder="Qty"
-                    className="col-span-2 px-2.5 py-2 rounded-xl border font-bold"
+                    className={`${extraMatRows.length > 1 ? 'col-span-4' : 'col-span-5'} px-2.5 py-2 rounded-xl border font-bold`}
                   />
+                  {extraMatRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setExtraMatRows((p) => p.filter((_, i) => i !== idx))}
+                      title="Remove row"
+                      className="col-span-1 text-rose-600 hover:bg-rose-50 rounded-lg py-1.5 font-black text-center"
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
               ))}
               <button
@@ -1106,7 +1133,9 @@ export default function ProductionLotsView({
               </button>
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setAddMatLot(null)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-amber-600 text-white font-bold">Attach to Lot</button>
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-amber-600 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Attaching...' : 'Attach to Lot'}
+                </button>
               </div>
             </form>
           </div>

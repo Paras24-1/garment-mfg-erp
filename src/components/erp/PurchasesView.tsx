@@ -28,6 +28,7 @@ export default function PurchasesView({
   onToast: (msg: string) => void;
 }) {
   const [subTab, setSubTab] = useState<'fabric' | 'material' | 'vendors'>('fabric');
+  const [saving, setSaving] = useState(false);
 
   // Add Vendor Modal
   const [showVendorModal, setShowVendorModal] = useState(false);
@@ -169,28 +170,34 @@ export default function PurchasesView({
 
   const handleSaveFabricBill = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/erp/purchases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'add_fabric',
-        vendor_id: fVendorId,
-        bill_no: fBillNo,
-        date: fDate,
-        credit_days: Number(fCreditDays) || 30,
-        status: fStatus,
-        items: fItems,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Saved ${json.fabrics.length} fabric item(s)`);
-      setShowFabricModal(false);
-      setFBillNo('');
-      setFItems([{ fabric_name: '', gsm: '260 GSM', color: '', unit: 'mtr', qty: '', rate: '' }]);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to save fabric');
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/purchases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_fabric',
+          vendor_id: fVendorId,
+          bill_no: fBillNo,
+          date: fDate,
+          credit_days: Number(fCreditDays) || 30,
+          status: fStatus,
+          items: fItems,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Saved ${json.fabrics.length} fabric item(s)`);
+        setShowFabricModal(false);
+        setFBillNo('');
+        setFItems([{ fabric_name: '', gsm: '260 GSM', color: '', unit: 'mtr', qty: '', rate: '' }]);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to save fabric');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -219,27 +226,33 @@ export default function PurchasesView({
 
   const handleSaveMatBill = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/erp/purchases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'add_material',
-        vendor_id: mVendorId,
-        bill_no: mBillNo,
-        date: mDate,
-        credit_days: Number(mCreditDays) || 30,
-        items: mItems,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Saved ${json.materials.length} raw material item(s)`);
-      setShowMatModal(false);
-      setMBillNo('');
-      setMItems([{ category: 'Packing Box', item_name: '', unit: 'pcs', qty: '', rate: '' }]);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to save raw material');
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/purchases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_material',
+          vendor_id: mVendorId,
+          bill_no: mBillNo,
+          date: mDate,
+          credit_days: Number(mCreditDays) || 30,
+          items: mItems,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Saved ${json.materials.length} raw material item(s)`);
+        setShowMatModal(false);
+        setMBillNo('');
+        setMItems([{ category: 'Packing Box', item_name: '', unit: 'pcs', qty: '', rate: '' }]);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to save raw material');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -795,49 +808,58 @@ export default function PurchasesView({
                   </button>
                 </div>
                 {fItems.map((it, idx) => (
-                  <div key={idx} className="p-3 rounded-xl border bg-slate-50 grid grid-cols-2 sm:grid-cols-6 gap-2">
-                    <input
-                      required
-                      value={it.fabric_name}
-                      onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, fabric_name: e.target.value } : r)))}
-                      placeholder="Fabric Name *"
-                      className="col-span-2 px-2.5 py-1.5 rounded-lg border bg-white"
-                    />
-                    <input
-                      value={it.color}
-                      onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, color: e.target.value } : r)))}
-                      placeholder="Color"
-                      className="px-2.5 py-1.5 rounded-lg border bg-white"
-                    />
-                    <select
-                      value={it.unit}
-                      onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)))}
-                      className="px-2 py-1.5 rounded-lg border bg-white font-bold"
-                    >
-                      <option value="mtr">mtr</option>
-                      <option value="kg">kg</option>
-                      <option value="yards">yards</option>
-                    </select>
-                    <input
-                      required
-                      type="number"
-                      step="any"
-                      min={0.1}
-                      value={it.qty}
-                      onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
-                      placeholder="Qty *"
-                      className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
-                    />
-                    <input
-                      required
-                      type="number"
-                      step="any"
-                      min={0}
-                      value={it.rate}
-                      onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
-                      placeholder="Rate ₹ *"
-                      className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
-                    />
+                  <div key={idx} className="p-3 rounded-xl border bg-slate-50 space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                      <input
+                        required
+                        value={it.fabric_name}
+                        onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, fabric_name: e.target.value } : r)))}
+                        placeholder="Fabric Name *"
+                        className="col-span-2 px-2.5 py-1.5 rounded-lg border bg-white"
+                      />
+                      <input
+                        value={it.color}
+                        onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, color: e.target.value } : r)))}
+                        placeholder="Color"
+                        className="px-2.5 py-1.5 rounded-lg border bg-white"
+                      />
+                      <select
+                        value={it.unit}
+                        onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)))}
+                        className="px-2 py-1.5 rounded-lg border bg-white font-bold"
+                      >
+                        <option value="mtr">mtr</option>
+                        <option value="kg">kg</option>
+                        <option value="yards">yards</option>
+                      </select>
+                      <input
+                        required
+                        type="number"
+                        step="any"
+                        min={0.1}
+                        value={it.qty}
+                        onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                        placeholder="Qty *"
+                        className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                      <input
+                        required
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={it.rate}
+                        onChange={(e) => setFItems((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                        placeholder="Rate ₹ *"
+                        className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                    </div>
+                    {fItems.length > 1 && (
+                      <div className="flex justify-end">
+                        <button type="button" onClick={() => setFItems((p) => p.filter((_, i) => i !== idx))} className="text-[11px] font-bold text-rose-600 hover:underline">
+                          Remove Row
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -922,52 +944,61 @@ export default function PurchasesView({
                   </button>
                 </div>
                 {mItems.map((it, idx) => (
-                  <div key={idx} className="p-3 rounded-xl border bg-slate-50 grid grid-cols-2 sm:grid-cols-6 gap-2">
-                    <select
-                      value={it.category}
-                      onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, category: e.target.value } : r)))}
-                      className="px-2 py-1.5 rounded-lg border bg-white font-bold"
-                    >
-                      {RAW_MATERIAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    <input
-                      required
-                      value={it.item_name}
-                      onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, item_name: e.target.value } : r)))}
-                      placeholder="Item Name (e.g. 5-inch Black Zip) *"
-                      className="col-span-2 px-2.5 py-1.5 rounded-lg border bg-white"
-                    />
-                    <select
-                      value={it.unit}
-                      onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)))}
-                      className="px-2 py-1.5 rounded-lg border bg-white font-bold"
-                    >
-                      <option value="pcs">pcs</option>
-                      <option value="box">box</option>
-                      <option value="pkt">pkt</option>
-                      <option value="roll">roll</option>
-                      <option value="kg">kg</option>
-                    </select>
-                    <input
-                      required
-                      type="number"
-                      step="any"
-                      min={0.1}
-                      value={it.qty}
-                      onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
-                      placeholder="Qty *"
-                      className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
-                    />
-                    <input
-                      required
-                      type="number"
-                      step="any"
-                      min={0}
-                      value={it.rate}
-                      onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
-                      placeholder="Rate ₹ *"
-                      className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
-                    />
+                  <div key={idx} className="p-3 rounded-xl border bg-slate-50 space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                      <select
+                        value={it.category}
+                        onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, category: e.target.value } : r)))}
+                        className="px-2 py-1.5 rounded-lg border bg-white font-bold"
+                      >
+                        {RAW_MATERIAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <input
+                        required
+                        value={it.item_name}
+                        onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, item_name: e.target.value } : r)))}
+                        placeholder="Item Name (e.g. 5-inch Black Zip) *"
+                        className="col-span-2 px-2.5 py-1.5 rounded-lg border bg-white"
+                      />
+                      <select
+                        value={it.unit}
+                        onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)))}
+                        className="px-2 py-1.5 rounded-lg border bg-white font-bold"
+                      >
+                        <option value="pcs">pcs</option>
+                        <option value="box">box</option>
+                        <option value="pkt">pkt</option>
+                        <option value="roll">roll</option>
+                        <option value="kg">kg</option>
+                      </select>
+                      <input
+                        required
+                        type="number"
+                        step="any"
+                        min={0.1}
+                        value={it.qty}
+                        onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                        placeholder="Qty *"
+                        className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                      <input
+                        required
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={it.rate}
+                        onChange={(e) => setMItems((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                        placeholder="Rate ₹ *"
+                        className="px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                    </div>
+                    {mItems.length > 1 && (
+                      <div className="flex justify-end">
+                        <button type="button" onClick={() => setMItems((p) => p.filter((_, i) => i !== idx))} className="text-[11px] font-bold text-rose-600 hover:underline">
+                          Remove Row
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -979,7 +1010,9 @@ export default function PurchasesView({
 
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setShowMatModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Save Raw Materials</button>
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Saving...' : 'Save Raw Materials'}
+                </button>
               </div>
             </form>
           </div>

@@ -48,6 +48,7 @@ export default function SalesBillingView({
   activeMode?: 'pos' | 'customers' | 'invoices';
 }) {
   const [subTab, setSubTab] = useState<'pos' | 'customers' | 'invoices'>(activeMode || 'pos');
+  const [saving, setSaving] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [showScanner, setShowScanner] = useState(false);
 
@@ -104,6 +105,7 @@ export default function SalesBillingView({
 
   const handleManualSaleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cid = msCustId || customers[0]?.id;
     if (!cid) { onToast('Add and select a Customer first'); setShowCustModal(true); return; }
     const cleanItems = msItems
@@ -117,35 +119,40 @@ export default function SalesBillingView({
       .filter(Boolean);
     if (cleanItems.length === 0) { onToast('Add at least 1 product with qty > 0'); return; }
 
-    const res = await fetch('/api/erp/sales', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'create_invoice',
-        customer_id: cid,
-        date: msDate,
-        items: cleanItems,
-        discount: Number(msDiscount) || 0,
-        tax: Number(msTax) || 0,
-        paid_amount: Number(msPaid) || 0,
-        payment_mode: msPayMode,
-        notes: msNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Created Sales Invoice ${json.invoice.invoice_no}!`);
-      setShowManualSale(false);
-      setMsItems([]);
-      setMsDiscount('0');
-      setMsTax('0');
-      setMsPaid('0');
-      setMsDate(new Date().toISOString().slice(0, 10));
-      setMsNotes('');
-      setPrintInv(json.invoice);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to create invoice');
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_invoice',
+          customer_id: cid,
+          date: msDate,
+          items: cleanItems,
+          discount: Number(msDiscount) || 0,
+          tax: Number(msTax) || 0,
+          paid_amount: Number(msPaid) || 0,
+          payment_mode: msPayMode,
+          notes: msNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Created Sales Invoice ${json.invoice.invoice_no}!`);
+        setShowManualSale(false);
+        setMsItems([]);
+        setMsDiscount('0');
+        setMsTax('0');
+        setMsPaid('0');
+        setMsDate(new Date().toISOString().slice(0, 10));
+        setMsNotes('');
+        setPrintInv(json.invoice);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to create invoice');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -277,33 +284,39 @@ export default function SalesBillingView({
 
   const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cid = customerId || customers[0]?.id;
     if (!cid) { onToast('Add and select a Customer first'); setShowCustModal(true); return; }
     if (cart.length === 0) { onToast('Scan or select at least 1 article'); return; }
 
-    const res = await fetch('/api/erp/sales', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'create_invoice',
-        customer_id: cid,
-        date: invDate,
-        items: cart.map((c) => ({ article_id: c.article_id, barcode: c.barcode, qty: c.qty, rate: c.rate })),
-        discount: Number(discount) || 0,
-        tax: Number(tax) || 0,
-        paid_amount: Number(paidNow) || 0,
-        payment_mode: payMode,
-        notes: invNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Created Direct Sales Invoice ${json.invoice.invoice_no}!`);
-      setCart([]); setDiscount('0'); setTax('0'); setPaidNow('0'); setInvNotes('');
-      setPrintInv(json.invoice);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to create invoice');
+    setSaving(true);
+    try {
+      const res = await fetch('/api/erp/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_invoice',
+          customer_id: cid,
+          date: invDate,
+          items: cart.map((c) => ({ article_id: c.article_id, barcode: c.barcode, qty: c.qty, rate: c.rate })),
+          discount: Number(discount) || 0,
+          tax: Number(tax) || 0,
+          paid_amount: Number(paidNow) || 0,
+          payment_mode: payMode,
+          notes: invNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Created Direct Sales Invoice ${json.invoice.invoice_no}!`);
+        setCart([]); setDiscount('0'); setTax('0'); setPaidNow('0'); setInvNotes('');
+        setPrintInv(json.invoice);
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to create invoice');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -450,7 +463,9 @@ export default function SalesBillingView({
                   setMsCustId(customers[0]?.id || '');
                   setMsItems(firstArt ? [{ article_id: firstArt.id, qty: '1', rate: String(firstArt.wholesale_rate || 0) }] : []);
                   setMsDiscount('0');
+                  setMsTax('0');
                   setMsPaid('0');
+                  setMsDate(new Date().toISOString().slice(0, 10));
                   setMsNotes('');
                   setShowManualSale(true);
                 }}
@@ -673,7 +688,7 @@ export default function SalesBillingView({
 
             <button
               type="submit"
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || saving}
               className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm disabled:opacity-50"
             >
               Generate Sales Invoice
@@ -1111,7 +1126,9 @@ export default function SalesBillingView({
 
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setShowManualSale(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                  <button type="submit" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold">Save Sales Invoice</button>
+                  <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-50 text-white font-bold">
+                    {saving ? 'Saving...' : 'Save Sales Invoice'}
+                  </button>
                 </div>
               </form>
             </div>
