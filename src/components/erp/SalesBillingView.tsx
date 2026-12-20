@@ -57,6 +57,7 @@ export default function SalesBillingView({
   const [discount, setDiscount] = useState('0');
   const [paidNow, setPaidNow] = useState('0');
   const [payMode, setPayMode] = useState('Credit');
+  const [invDate, setInvDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [invNotes, setInvNotes] = useState('');
   const [printInv, setPrintInv] = useState<SalesInvoice | null>(null);
 
@@ -96,6 +97,7 @@ export default function SalesBillingView({
   const [msDiscount, setMsDiscount] = useState('0');
   const [msPaid, setMsPaid] = useState('0');
   const [msPayMode, setMsPayMode] = useState('Credit');
+  const [msDate, setMsDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [msNotes, setMsNotes] = useState('');
 
   const handleManualSaleSubmit = async (e: React.FormEvent) => {
@@ -119,6 +121,7 @@ export default function SalesBillingView({
       body: JSON.stringify({
         action: 'create_invoice',
         customer_id: cid,
+        date: msDate,
         items: cleanItems,
         discount: Number(msDiscount) || 0,
         paid_amount: Number(msPaid) || 0,
@@ -133,6 +136,7 @@ export default function SalesBillingView({
       setMsItems([]);
       setMsDiscount('0');
       setMsPaid('0');
+      setMsDate(new Date().toISOString().slice(0, 10));
       setMsNotes('');
       setPrintInv(json.invoice);
       await onRefresh();
@@ -279,6 +283,7 @@ export default function SalesBillingView({
       body: JSON.stringify({
         action: 'create_invoice',
         customer_id: cid,
+        date: invDate,
         items: cart.map((c) => ({ article_id: c.article_id, barcode: c.barcode, qty: c.qty, rate: c.rate })),
         discount: Number(discount) || 0,
         paid_amount: Number(paidNow) || 0,
@@ -627,14 +632,20 @@ export default function SalesBillingView({
               </div>
             </div>
 
-            <div>
-              <label className="font-semibold block mb-1">Payment Mode</label>
-              <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-white font-semibold">
-                <option value="Credit">Credit (Pay Later)</option>
-                <option value="Cash">Cash</option>
-                <option value="UPI">UPI</option>
-                <option value="Bank Transfer">Bank Transfer</option>
-              </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="font-semibold block mb-1">Invoice Date *</label>
+                <input type="date" required value={invDate} onChange={(e) => setInvDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-white font-bold" />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Payment Mode</label>
+                <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-white font-semibold">
+                  <option value="Credit">Credit (Pay Later)</option>
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                </select>
+              </div>
             </div>
 
             <input value={invNotes} onChange={(e) => setInvNotes(e.target.value)} placeholder="Notes (optional)" className="w-full px-3 py-2 rounded-xl border" />
@@ -975,12 +986,24 @@ export default function SalesBillingView({
                 <button onClick={() => setShowManualSale(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <form onSubmit={handleManualSaleSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600">Select Customer *</label>
-                  <select required value={msCustId} onChange={(e) => setMsCustId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold">
-                    {customers.length === 0 && <option value="">No customers — click + Add Customer first</option>}
-                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name} {c.city ? `(${c.city})` : ''}</option>)}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-600">Select Customer *</label>
+                    <select required value={msCustId} onChange={(e) => setMsCustId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                      {customers.length === 0 && <option value="">No customers — click + Add Customer first</option>}
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name} {c.city ? `(${c.city})` : ''}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Invoice Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={msDate}
+                      onChange={(e) => setMsDate(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold"
+                    />
+                  </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
