@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download, Edit3, Clock, Layers } from 'lucide-react';
+import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, ArrowDownRight, Download, Edit3, Clock, Layers } from 'lucide-react';
 import { downloadCsv } from '@/lib/exportCsv';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 
@@ -9,6 +9,7 @@ export default function WarehouseView({
   articles,
   warehouseEntries,
   lots = [],
+  sales = [],
   canDelete,
   onRefresh,
   onToast,
@@ -16,6 +17,7 @@ export default function WarehouseView({
   articles: any[];
   warehouseEntries: any[];
   lots?: any[];
+  sales?: any[];
   canDelete: boolean;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -52,6 +54,21 @@ export default function WarehouseView({
     });
   const completedLots = lots.filter((l) => l.status === 'completed' || Number(l.final_packed_qty) > 0);
   const totalIncomingPcs = incomingLots.reduce((s, l) => s + (Number(l.incoming_qty) || 0), 0);
+
+  const stockOutRows = sales.flatMap((inv) =>
+    (Array.isArray(inv.items) ? inv.items : []).map((it: any, idx: number) => ({
+      key: `${inv.id}-${idx}`,
+      date: String(inv.date || '').slice(0, 10),
+      invoice_no: inv.invoice_no || inv.id,
+      customer_name: inv.customer_name || 'Customer',
+      article_code: it.article_code || '',
+      article_name: it.article_name || '',
+      qty: Number(it.qty) || 0,
+      rate: Number(it.rate) || 0,
+      amount: Number(it.amount) || (Number(it.qty) || 0) * (Number(it.rate) || 0),
+    }))
+  );
+  const totalStockOutPcs = stockOutRows.reduce((s, r) => s + r.qty, 0);
 
   const getProductAvgCostPerPc = (a: any) => {
     const prodLots = lots.filter(
@@ -363,6 +380,47 @@ export default function WarehouseView({
           </div>
         </div>
       )}
+
+      {/* Stock Out Entries (Sales / Dispatches) */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-4 py-3 border-b bg-rose-50/70 text-xs font-black text-rose-950 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5">
+            <ArrowDownRight className="w-4 h-4 text-rose-600" /> Stock Out Entries — Sales &amp; Dispatches ({stockOutRows.length})
+          </span>
+          <span className="text-[11px] font-bold text-rose-700">Total Stock Out: -{totalStockOutPcs.toLocaleString('en-IN')} pcs</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-4 py-2.5 text-left">Date</th>
+                <th className="px-4 py-2.5 text-left">Invoice #</th>
+                <th className="px-4 py-2.5 text-left">Customer</th>
+                <th className="px-4 py-2.5 text-left">Product</th>
+                <th className="px-4 py-2.5 text-right">Qty Out</th>
+                <th className="px-4 py-2.5 text-right">Rate</th>
+                <th className="px-4 py-2.5 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {stockOutRows.map((r) => (
+                <tr key={r.key} className="hover:bg-rose-50/30">
+                  <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{r.date || '—'}</td>
+                  <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{r.invoice_no}</td>
+                  <td className="px-4 py-2.5 font-bold text-slate-900">{r.customer_name}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-700">{r.article_code} · {r.article_name}</td>
+                  <td className="px-4 py-2.5 text-right font-black text-rose-600 whitespace-nowrap">-{r.qty} pcs</td>
+                  <td className="px-4 py-2.5 text-right text-slate-600">₹{r.rate.toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-2.5 text-right font-bold">₹{r.amount.toLocaleString('en-IN')}</td>
+                </tr>
+              ))}
+              {stockOutRows.length === 0 && (
+                <tr><td colSpan={7} className="p-6 text-center text-slate-400">No stock out entries yet (sales invoices will appear here).</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* Direct Ready Stock History */}
       <BulkActionBar
