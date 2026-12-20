@@ -111,7 +111,8 @@ export async function POST(req: Request) {
       const dueDate = computeDueDate(date, Number(body.credit_days ?? customer.credit_days ?? 15) || 0);
       const subtotal = items.reduce((s, i) => s + i.amount, 0);
       const discount = Math.max(0, Number(body.discount) || 0);
-      const netAmount = Math.max(0, subtotal - discount);
+      const tax = Math.max(0, Number(body.tax) || 0);
+      const netAmount = Math.max(0, subtotal - discount + tax);
       const paidAmount = Math.min(netAmount, Math.max(0, Number(body.paid_amount) || 0));
       const balanceDue = Math.max(0, netAmount - paidAmount);
 
@@ -128,6 +129,7 @@ export async function POST(req: Request) {
         total_qty: items.reduce((s, i) => s + i.qty, 0),
         subtotal,
         discount,
+        tax,
         net_amount: netAmount,
         paid_amount: paidAmount,
         balance_due: balanceDue,
@@ -277,12 +279,14 @@ export async function PATCH(req: Request) {
       const idx = sales.findIndex((s) => s.id === body.id);
       if (idx === -1) return NextResponse.json({ success: false, error: 'Invoice not found' }, { status: 404 });
       const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : sales[idx].discount;
-      const net = Math.max(0, (Number(sales[idx].subtotal) || 0) - discount);
+      const tax = body.tax !== undefined ? Math.max(0, Number(body.tax) || 0) : (Number(sales[idx].tax) || 0);
+      const net = Math.max(0, (Number(sales[idx].subtotal) || 0) - discount + tax);
       sales[idx] = {
         ...sales[idx],
         date: body.date || sales[idx].date,
         due_date: body.due_date || sales[idx].due_date,
         discount,
+        tax,
         net_amount: net,
         payment_mode: body.payment_mode ?? sales[idx].payment_mode,
         notes: body.notes !== undefined ? String(body.notes).trim() : sales[idx].notes,

@@ -55,6 +55,7 @@ export default function SalesBillingView({
   const [customerId, setCustomerId] = useState(customers[0]?.id || '');
   const [cart, setCart] = useState<Array<{ article_id: string; code: string; name: string; barcode: string; qty: number; rate: number; max: number }>>([]);
   const [discount, setDiscount] = useState('0');
+  const [tax, setTax] = useState('0');
   const [paidNow, setPaidNow] = useState('0');
   const [payMode, setPayMode] = useState('Credit');
   const [invDate, setInvDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -95,6 +96,7 @@ export default function SalesBillingView({
   const [msCustId, setMsCustId] = useState(customers[0]?.id || '');
   const [msItems, setMsItems] = useState<Array<{ article_id: string; qty: string; rate: string }>>([]);
   const [msDiscount, setMsDiscount] = useState('0');
+  const [msTax, setMsTax] = useState('0');
   const [msPaid, setMsPaid] = useState('0');
   const [msPayMode, setMsPayMode] = useState('Credit');
   const [msDate, setMsDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -124,6 +126,7 @@ export default function SalesBillingView({
         date: msDate,
         items: cleanItems,
         discount: Number(msDiscount) || 0,
+        tax: Number(msTax) || 0,
         paid_amount: Number(msPaid) || 0,
         payment_mode: msPayMode,
         notes: msNotes,
@@ -135,6 +138,7 @@ export default function SalesBillingView({
       setShowManualSale(false);
       setMsItems([]);
       setMsDiscount('0');
+      setMsTax('0');
       setMsPaid('0');
       setMsDate(new Date().toISOString().slice(0, 10));
       setMsNotes('');
@@ -269,7 +273,7 @@ export default function SalesBillingView({
   };
 
   const subtotal = cart.reduce((s, c) => s + c.qty * c.rate, 0);
-  const netAmount = Math.max(0, subtotal - (Number(discount) || 0));
+  const netAmount = Math.max(0, subtotal - (Number(discount) || 0) + (Number(tax) || 0));
 
   const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +290,7 @@ export default function SalesBillingView({
         date: invDate,
         items: cart.map((c) => ({ article_id: c.article_id, barcode: c.barcode, qty: c.qty, rate: c.rate })),
         discount: Number(discount) || 0,
+        tax: Number(tax) || 0,
         paid_amount: Number(paidNow) || 0,
         payment_mode: payMode,
         notes: invNotes,
@@ -294,7 +299,7 @@ export default function SalesBillingView({
     const json = await res.json();
     if (json.success) {
       onToast(`Created Direct Sales Invoice ${json.invoice.invoice_no}!`);
-      setCart([]); setDiscount('0'); setPaidNow('0'); setInvNotes('');
+      setCart([]); setDiscount('0'); setTax('0'); setPaidNow('0'); setInvNotes('');
       setPrintInv(json.invoice);
       await onRefresh();
     } else {
@@ -621,10 +626,14 @@ export default function SalesBillingView({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="font-semibold block mb-1">Discount (₹)</label>
                 <input type="number" min={0} value={discount} onChange={(e) => setDiscount(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Tax (₹)</label>
+                <input type="number" min={0} value={tax} onChange={(e) => setTax(e.target.value)} placeholder="Manual" className="w-full px-3 py-2 rounded-xl border font-bold" />
               </div>
               <div>
                 <label className="font-semibold block mb-1">Paid Now (₹)</label>
@@ -652,6 +661,9 @@ export default function SalesBillingView({
 
             <div className="p-3 rounded-xl bg-slate-900 text-white space-y-1">
               <div className="flex justify-between text-slate-400"><span>Subtotal</span><span>₹{subtotal.toLocaleString('en-IN')}</span></div>
+              {(Number(tax) || 0) > 0 && (
+                <div className="flex justify-between text-slate-300"><span>Tax (Manual)</span><span>+₹{(Number(tax) || 0).toLocaleString('en-IN')}</span></div>
+              )}
               <div className="flex justify-between text-sm font-black"><span>Net Invoice</span><span>₹{netAmount.toLocaleString('en-IN')}</span></div>
               <div className="flex justify-between text-amber-300 font-bold">
                 <span>Balance Due</span>
@@ -877,7 +889,7 @@ export default function SalesBillingView({
                         <Printer className="w-3 h-3 inline mr-1" />Print
                       </button>
                       <button
-                        onClick={() => setEditItem({ type: 'invoice', data: { id: inv.id, date: inv.date, due_date: inv.due_date, discount: inv.discount, payment_mode: inv.payment_mode, notes: inv.notes } })}
+                        onClick={() => setEditItem({ type: 'invoice', data: { id: inv.id, date: inv.date, due_date: inv.due_date, discount: inv.discount, tax: inv.tax ?? 0, payment_mode: inv.payment_mode, notes: inv.notes } })}
                         title="Edit Invoice"
                         className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
                       >
@@ -958,9 +970,15 @@ export default function SalesBillingView({
                       <input type="date" value={editItem.data.due_date || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, due_date: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border" />
                     </div>
                   </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600">Discount (₹)</label>
-                    <input type="number" min={0} value={editItem.data.discount ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, discount: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600">Discount (₹)</label>
+                      <input type="number" min={0} value={editItem.data.discount ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, discount: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600">Tax (₹)</label>
+                      <input type="number" min={0} value={editItem.data.tax ?? 0} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, tax: e.target.value } })} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                    </div>
                   </div>
                   <input value={editItem.data.notes || ''} onChange={(e) => setEditItem({ ...editItem, data: { ...editItem.data, notes: e.target.value } })} placeholder="Notes" className="w-full px-3 py-2 rounded-xl border" />
                 </>
@@ -977,7 +995,7 @@ export default function SalesBillingView({
       {/* ADD MANUAL SALES INVOICE MODAL */}
       {showManualSale && (() => {
         const msSub = msItems.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.rate) || 0), 0);
-        const msNet = Math.max(0, msSub - (Number(msDiscount) || 0));
+        const msNet = Math.max(0, msSub - (Number(msDiscount) || 0) + (Number(msTax) || 0));
         return (
           <div className="fixed inset-0 z-[225] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
             <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
@@ -1060,10 +1078,14 @@ export default function SalesBillingView({
                   ))}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div>
                     <label className="text-[11px] font-bold text-slate-600">Discount (₹)</label>
                     <input type="number" min={0} value={msDiscount} onChange={(e) => setMsDiscount(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Tax (₹)</label>
+                    <input type="number" min={0} value={msTax} onChange={(e) => setMsTax(e.target.value)} placeholder="Manual" className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-slate-600">Paid Now (₹)</label>
@@ -1257,6 +1279,9 @@ export default function SalesBillingView({
               </tbody>
             </table>
             <div className="space-y-1 text-right">
+              <div>Subtotal: <b>₹{printInv.subtotal.toLocaleString('en-IN')}</b></div>
+              {printInv.discount > 0 && <div>Discount: <b>-₹{printInv.discount.toLocaleString('en-IN')}</b></div>}
+              {(printInv.tax || 0) > 0 && <div>Tax (Manual): <b>+₹{(printInv.tax || 0).toLocaleString('en-IN')}</b></div>}
               <div>Net Amount: <b>₹{printInv.net_amount.toLocaleString('en-IN')}</b></div>
               <div>Paid: <b className="text-emerald-600">₹{printInv.paid_amount.toLocaleString('en-IN')}</b></div>
               <div>Balance Due: <b className="text-rose-600">₹{printInv.balance_due.toLocaleString('en-IN')}</b></div>

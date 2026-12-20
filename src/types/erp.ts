@@ -230,6 +230,7 @@ export interface SalesInvoice {
   total_qty: number;
   subtotal: number;
   discount: number;
+  tax?: number;
   net_amount: number;
   paid_amount: number;
   balance_due: number;
