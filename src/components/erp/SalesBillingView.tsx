@@ -85,6 +85,58 @@ export default function SalesBillingView({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<{ type: 'customer' | 'invoice'; data: any } | null>(null);
 
+  // Manual Sales Invoice Modal (in Sales Invoices section)
+  const [showManualSale, setShowManualSale] = useState(false);
+  const [msCustId, setMsCustId] = useState(customers[0]?.id || '');
+  const [msItems, setMsItems] = useState<Array<{ article_id: string; qty: string; rate: string }>>([]);
+  const [msDiscount, setMsDiscount] = useState('0');
+  const [msPaid, setMsPaid] = useState('0');
+  const [msPayMode, setMsPayMode] = useState('Credit');
+  const [msNotes, setMsNotes] = useState('');
+
+  const handleManualSaleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cid = msCustId || customers[0]?.id;
+    if (!cid) { onToast('Add and select a Customer first'); setShowCustModal(true); return; }
+    const cleanItems = msItems
+      .map((r) => {
+        const art = articles.find((a) => a.id === r.article_id);
+        const q = Number(r.qty) || 0;
+        const rate = Number(r.rate) || 0;
+        if (!art || q <= 0) return null;
+        return { article_id: art.id, barcode: art.barcode, qty: q, rate };
+      })
+      .filter(Boolean);
+    if (cleanItems.length === 0) { onToast('Add at least 1 product with qty > 0'); return; }
+
+    const res = await fetch('/api/erp/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_invoice',
+        customer_id: cid,
+        items: cleanItems,
+        discount: Number(msDiscount) || 0,
+        paid_amount: Number(msPaid) || 0,
+        payment_mode: msPayMode,
+        notes: msNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Created Sales Invoice ${json.invoice.invoice_no}!`);
+      setShowManualSale(false);
+      setMsItems([]);
+      setMsDiscount('0');
+      setMsPaid('0');
+      setMsNotes('');
+      setPrintInv(json.invoice);
+      await onRefresh();
+    } else {
+      onToast(json.error || 'Failed to create invoice');
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editItem) return;
@@ -374,19 +426,35 @@ export default function SalesBillingView({
             </button>
           )}
           {subTab === 'invoices' && (
-            <button
-              onClick={() => {
-                if (!retCustId && customers[0]?.id) setRetCustId(customers[0].id);
-                if (!retArtId && articles[0]?.id) {
-                  setRetArtId(articles[0].id);
-                  setRetRate(String(articles[0].wholesale_rate || ''));
-                }
-                setShowReturnModal(true);
-              }}
-              className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Sales Return
-            </button>
+            <>
+              <button
+                onClick={() => {
+                  const firstArt = articles.find((a) => (a.ready_stock || 0) > 0) || articles[0];
+                  setMsCustId(customers[0]?.id || '');
+                  setMsItems(firstArt ? [{ article_id: firstArt.id, qty: '1', rate: String(firstArt.wholesale_rate || 0) }] : []);
+                  setMsDiscount('0');
+                  setMsPaid('0');
+                  setMsNotes('');
+                  setShowManualSale(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Sales
+              </button>
+              <button
+                onClick={() => {
+                  if (!retCustId && customers[0]?.id) setRetCustId(customers[0].id);
+                  if (!retArtId && articles[0]?.id) {
+                    setRetArtId(articles[0].id);
+                    setRetRate(String(articles[0].wholesale_rate || ''));
+                  }
+                  setShowReturnModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Sales Return
+              </button>
+            </>
           )}
           <button
             onClick={() => setShowCustModal(true)}
@@ -859,6 +927,117 @@ export default function SalesBillingView({
           </div>
         </div>
       )}
+
+      {/* ADD MANUAL SALES INVOICE MODAL */}
+      {showManualSale && (() => {
+        const msSub = msItems.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.rate) || 0), 0);
+        const msNet = Math.max(0, msSub - (Number(msDiscount) || 0));
+        return (
+          <div className="fixed inset-0 z-[225] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+                <span className="text-sm font-bold">Add Sales Invoice Manually</span>
+                <button onClick={() => setShowManualSale(false)}><X className="w-4 h-4 text-slate-400" /></button>
+              </div>
+              <form onSubmit={handleManualSaleSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Select Customer *</label>
+                  <select required value={msCustId} onChange={(e) => setMsCustId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                    {customers.length === 0 && <option value="">No customers — click + Add Customer first</option>}
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name} {c.city ? `(${c.city})` : ''}</option>)}
+                  </select>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800">Products</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstArt = articles[0];
+                        if (firstArt) setMsItems((p) => [...p, { article_id: firstArt.id, qty: '1', rate: String(firstArt.wholesale_rate || 0) }]);
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      + Add Product Row
+                    </button>
+                  </div>
+                  {msItems.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <select
+                        required
+                        value={row.article_id}
+                        onChange={(e) => {
+                          const art = articles.find((a) => a.id === e.target.value);
+                          setMsItems((p) => p.map((r, i) => (i === idx ? { ...r, article_id: e.target.value, rate: String(art?.wholesale_rate || r.rate) } : r)));
+                        }}
+                        className="col-span-6 px-2.5 py-2 rounded-lg border bg-white font-bold"
+                      >
+                        {articles.map((a) => (
+                          <option key={a.id} value={a.id}>{a.code} — {a.name} (Stock: {a.ready_stock || 0})</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={row.qty}
+                        onChange={(e) => setMsItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                        placeholder="Qty"
+                        className="col-span-2 px-2 py-2 rounded-lg border bg-white font-bold text-center"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={row.rate}
+                        onChange={(e) => setMsItems((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                        placeholder="Rate"
+                        className="col-span-3 px-2 py-2 rounded-lg border bg-white font-bold"
+                      />
+                      {msItems.length > 1 && (
+                        <button type="button" onClick={() => setMsItems((p) => p.filter((_, i) => i !== idx))} className="col-span-1 text-rose-600 font-bold text-center">×</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Discount (₹)</label>
+                    <input type="number" min={0} value={msDiscount} onChange={(e) => setMsDiscount(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Paid Now (₹)</label>
+                    <input type="number" min={0} value={msPaid} onChange={(e) => setMsPaid(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border font-bold text-emerald-700" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Mode</label>
+                    <select value={msPayMode} onChange={(e) => setMsPayMode(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold">
+                      <option value="Credit">Credit</option>
+                      <option value="Cash">Cash</option>
+                      <option value="UPI">UPI</option>
+                      <option value="Bank Transfer">Bank</option>
+                    </select>
+                  </div>
+                </div>
+
+                <input value={msNotes} onChange={(e) => setMsNotes(e.target.value)} placeholder="Notes (optional)" className="w-full px-3 py-2 rounded-xl border" />
+
+                <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between">
+                  <span className="text-slate-300">Net Invoice: <b className="text-white text-sm">₹{msNet.toLocaleString('en-IN')}</b></span>
+                  <span className="text-amber-300 font-bold">Due: ₹{Math.max(0, msNet - (Number(msPaid) || 0)).toLocaleString('en-IN')}</span>
+                </div>
+
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShowManualSale(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
+                  <button type="submit" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold">Save Sales Invoice</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* SALES RETURN / CREDIT NOTE MODAL */}
       {showReturnModal && (
