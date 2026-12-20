@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Download,
   Edit3,
+  BookOpen,
 } from 'lucide-react';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { Article, Customer, SalesInvoice } from '@/types/erp';
@@ -86,6 +87,7 @@ export default function SalesBillingView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<{ type: 'customer' | 'invoice'; data: any } | null>(null);
+  const [passbookCust, setPassbookCust] = useState<Customer | null>(null);
 
   // Manual Sales Invoice Modal (in Sales Invoices section)
   const [showManualSale, setShowManualSale] = useState(false);
@@ -723,6 +725,13 @@ export default function SalesBillingView({
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
                         <button
+                          onClick={() => setPassbookCust(c)}
+                          title="Open Customer Passbook"
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold inline-flex items-center gap-1"
+                        >
+                          <BookOpen className="w-3 h-3" /> Passbook
+                        </button>
+                        <button
                           onClick={() => { setPayTarget(c); setRcpInvoiceId(''); setRcpInvoiceNo(''); setRcpAmt(String(Math.max(0, c.balance_due || 0))); }}
                           className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
                         >
@@ -1232,6 +1241,157 @@ export default function SalesBillingView({
           </div>
         </div>
       )}
+
+      {/* CUSTOMER PASSBOOK MODAL */}
+      {passbookCust && (() => {
+        const entries: Array<{ date: string; ref: string; particulars: string; debit: number; credit: number }> = [];
+        for (const inv of sales) {
+          if (inv.customer_id === passbookCust.id) {
+            entries.push({
+              date: String(inv.date || '').slice(0, 10),
+              ref: inv.invoice_no || inv.id,
+              particulars: `Sales Invoice (${inv.total_qty} pcs · ${inv.payment_mode})`,
+              debit: Number(inv.net_amount) || 0,
+              credit: 0,
+            });
+            const linkedRcpts = customerPayments
+              .filter((cp) => cp.invoice_id === inv.id)
+              .reduce((s, cp) => s + (Number(cp.amount) || 0), 0);
+            const directPaid = Math.max(0, (Number(inv.paid_amount) || 0) - linkedRcpts);
+            if (directPaid > 0) {
+              entries.push({
+                date: String(inv.date || '').slice(0, 10),
+                ref: `${inv.invoice_no}-PAY`,
+                particulars: `Paid at Billing (${inv.payment_mode})`,
+                debit: 0,
+                credit: directPaid,
+              });
+            }
+          }
+        }
+        for (const cp of customerPayments) {
+          if (cp.customer_id === passbookCust.id) {
+            entries.push({
+              date: String(cp.date || '').slice(0, 10),
+              ref: cp.id,
+              particulars: `Payment Received (${cp.mode})${cp.notes ? ` · ${cp.notes}` : ''}`,
+              debit: 0,
+              credit: Number(cp.amount) || 0,
+            });
+          }
+        }
+        for (const sr of salesReturns) {
+          if (sr.customer_id === passbookCust.id) {
+            entries.push({
+              date: String(sr.date || '').slice(0, 10),
+              ref: sr.id,
+              particulars: `Sales Return / Credit Note (+${sr.total_qty} pcs${sr.invoice_no ? ` · ${sr.invoice_no}` : ''})`,
+              debit: 0,
+              credit: Number(sr.total_amount) || 0,
+            });
+          }
+        }
+        entries.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        let running = 0;
+        const rowsWithBal = entries.map((e) => {
+          running += e.debit - e.credit;
+          return { ...e, balance: running };
+        });
+        const totalDebit = entries.reduce((s, e) => s + e.debit, 0);
+        const totalCredit = entries.reduce((s, e) => s + e.credit, 0);
+
+        return (
+          <div className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between print:hidden">
+                <div>
+                  <div className="text-sm font-black flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-emerald-400" /> Customer Passbook — {passbookCust.name}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {passbookCust.id} {passbookCust.city ? `· ${passbookCust.city}` : ''} {passbookCust.phone ? `· ${passbookCust.phone}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      downloadCsv(
+                        `customer-passbook-${passbookCust.name}-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Date', 'Ref', 'Particulars', 'Debit (Sales)', 'Credit (Paid/Return)', 'Balance Due'],
+                        rowsWithBal.map((r) => [r.date, r.ref, r.particulars, r.debit, r.credit, r.balance])
+                      );
+                      onToast('Customer Passbook CSV exported!');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-400" /> CSV
+                  </button>
+                  <button
+                    onClick={() => window.print()}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
+                  </button>
+                  <button onClick={() => setPassbookCust(null)} className="p-1 text-slate-400 hover:text-white">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b text-xs text-center">
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Total Billed (Debit)</div>
+                  <div className="text-base font-black text-slate-900">₹{totalDebit.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Total Received / Credit</div>
+                  <div className="text-base font-black text-emerald-600">₹{totalCredit.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">Net Balance Due</div>
+                  <div className="text-base font-black text-rose-600">₹{Math.max(0, totalDebit - totalCredit).toLocaleString('en-IN')}</div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+                      <th className="px-4 py-2.5 text-left">Date</th>
+                      <th className="px-4 py-2.5 text-left">Ref</th>
+                      <th className="px-4 py-2.5 text-left">Particulars</th>
+                      <th className="px-4 py-2.5 text-right">Debit (+)</th>
+                      <th className="px-4 py-2.5 text-right">Credit (-)</th>
+                      <th className="px-4 py-2.5 text-right">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rowsWithBal.map((r, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{r.date || '—'}</td>
+                        <td className="px-4 py-2.5 font-mono font-bold text-indigo-700 whitespace-nowrap">{r.ref}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-800">{r.particulars}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-rose-600">
+                          {r.debit > 0 ? `+₹${r.debit.toLocaleString('en-IN')}` : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-emerald-700">
+                          {r.credit > 0 ? `-₹${r.credit.toLocaleString('en-IN')}` : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-black text-slate-900">
+                          ₹{r.balance.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                    {rowsWithBal.length === 0 && (
+                      <tr><td colSpan={6} className="p-8 text-center text-slate-400">No sales, receipts, or returns recorded for {passbookCust.name} yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
