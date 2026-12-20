@@ -24,6 +24,8 @@ import {
   Worker,
 } from '@/types/erp';
 import BarcodeSvg from '@/components/BarcodeSvg';
+import BulkActionBar from '@/components/erp/BulkActionBar';
+import { downloadCsv } from '@/lib/exportCsv';
 
 export default function ProductionLotsView({
   lots,
@@ -71,6 +73,8 @@ export default function ProductionLotsView({
   const [splitTarget, setSplitTarget] = useState<ProductionLot | null>(null);
   const [splitQty, setSplitQty] = useState('');
   const [splitNotes, setSplitNotes] = useState('');
+  const [selectedNos, setSelectedNos] = useState<number[]>([]);
+  const [deletingLotNo, setDeletingLotNo] = useState<number | null>(null);
 
   // Print Lot Barcode Card
   const [printLot, setPrintLot] = useState<ProductionLot | null>(null);
@@ -233,14 +237,29 @@ export default function ProductionLotsView({
   const handleDeleteLot = async (lot: ProductionLot) => {
     if (!canDelete) return;
     if (!window.confirm(`Move Lot #${lot.lot_no} (${lot.article_code}) to Trash?`)) return;
-    const res = await fetch(`/api/erp/lots?lot_no=${lot.lot_no}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved Lot #${lot.lot_no} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingLotNo(lot.lot_no);
+    try {
+      const res = await fetch(`/api/erp/lots?lot_no=${lot.lot_no}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved Lot #${lot.lot_no} to Trash`);
+        setSelectedNos((p) => p.filter((x) => x !== lot.lot_no));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingLotNo(null);
     }
+  };
+
+  const handleBulkDeleteLots = async () => {
+    for (const no of selectedNos) {
+      await fetch(`/api/erp/lots?lot_no=${no}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedNos.length} lot(s) to Trash`);
+    setSelectedNos([]);
+    await onRefresh();
   };
 
   const filteredLots = lots.filter((l) => {
@@ -290,21 +309,63 @@ export default function ProductionLotsView({
           </select>
         </div>
 
-        <button
-          onClick={openIssueModal}
-          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
-        >
-          <Plus className="w-4 h-4" /> Issue New Lot
-        </button>
+        <div className="flex items-center gap-2">
+          {filteredLots.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedNos(selectedNos.length === filteredLots.length ? [] : filteredLots.map((l) => l.lot_no))}
+              className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              {selectedNos.length === filteredLots.length ? 'Deselect All' : 'Select All'}
+            </button>
+          )}
+          <button
+            onClick={openIssueModal}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> Issue New Lot
+          </button>
+        </div>
       </div>
+
+      <BulkActionBar
+        count={selectedNos.length}
+        itemLabel="lot"
+        canDelete={canDelete}
+        totalCount={filteredLots.length}
+        allSelected={selectedNos.length === filteredLots.length && filteredLots.length > 0}
+        onSelectAll={() => setSelectedNos(selectedNos.length === filteredLots.length ? [] : filteredLots.map((l) => l.lot_no))}
+        onClear={() => setSelectedNos([])}
+        onExportSelected={() => {
+          const picked = filteredLots.filter((l) => selectedNos.includes(l.lot_no));
+          downloadCsv(
+            `production-lots-${new Date().toISOString().slice(0, 10)}.csv`,
+            ['Lot #', 'Date', 'Product Code', 'Product Name', 'Issued Qty', 'Current Stage', 'Packed Qty', 'Shortage', 'Cost/Pc', 'Status'],
+            picked.map((l) => [l.lot_no, l.date, l.article_code, l.article_name, l.issued_qty, l.current_stage, l.final_packed_qty, l.total_shortage_qty, l.total_cost_per_pc, l.status])
+          );
+          onToast('Exported selected lots!');
+        }}
+        onBulkDelete={handleBulkDeleteLots}
+      />
 
       {/* Lots List with 8-Stage Pipeline */}
       <div className="space-y-4">
         {filteredLots.map((lot) => (
-          <div key={lot.id} className="rounded-2xl border bg-white p-4 sm:p-5 space-y-4 shadow-sm">
+          <div
+            key={lot.id}
+            className={`rounded-2xl border bg-white p-4 sm:p-5 space-y-4 shadow-sm transition-all ${
+              deletingLotNo === lot.lot_no ? 'erp-deleting' : selectedNos.includes(lot.lot_no) ? 'ring-2 ring-indigo-500 border-indigo-400' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="checkbox"
+                    checked={selectedNos.includes(lot.lot_no)}
+                    onChange={() => setSelectedNos((p) => (p.includes(lot.lot_no) ? p.filter((x) => x !== lot.lot_no) : [...p, lot.lot_no]))}
+                    className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                  />
                   <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white font-mono text-xs font-black">
                     LOT #{lot.lot_no}
                   </span>

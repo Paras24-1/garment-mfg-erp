@@ -18,6 +18,7 @@ import {
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { Article, Customer, SalesInvoice } from '@/types/erp';
 import { downloadCsv } from '@/lib/exportCsv';
+import BulkActionBar from '@/components/erp/BulkActionBar';
 
 export default function SalesBillingView({
   articles,
@@ -79,6 +80,8 @@ export default function SalesBillingView({
   const [retQty, setRetQty] = useState('1');
   const [retRate, setRetRate] = useState('');
   const [retNotes, setRetNotes] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleCreateSalesReturn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,14 +276,30 @@ export default function SalesBillingView({
   const handleDelete = async (type: 'invoice' | 'customer' | 'customer_payment' | 'sales_return', id: string, label: string) => {
     if (!canDelete) return;
     if (!window.confirm(`Move ${label} to Trash?`)) return;
-    const res = await fetch(`/api/erp/sales?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved ${label} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/erp/sales?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved ${label} to Trash`);
+        setSelectedIds((p) => p.filter((x) => x !== id));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingId(null);
     }
+  };
+
+  const handleBulkDelete = async () => {
+    const delType = subTab === 'customers' ? 'customer' : 'invoice';
+    for (const id of selectedIds) {
+      await fetch(`/api/erp/sales?type=${delType}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedIds.length} ${delType}(s) to Trash`);
+    setSelectedIds([]);
+    await onRefresh();
   };
 
   const selectedCustomer = customers.find((c) => c.id === (customerId || customers[0]?.id));
@@ -548,11 +567,30 @@ export default function SalesBillingView({
       {/* CUSTOMER ACCOUNTS */}
       {subTab === 'customers' && (
         <div className="space-y-4">
+          <BulkActionBar
+            count={selectedIds.length}
+            itemLabel="customer"
+            canDelete={canDelete}
+            totalCount={customers.length}
+            allSelected={selectedIds.length === customers.length && customers.length > 0}
+            onSelectAll={() => setSelectedIds(selectedIds.length === customers.length ? [] : customers.map((c) => c.id))}
+            onClear={() => setSelectedIds([])}
+            onExportSelected={handleExportCsv}
+            onBulkDelete={handleBulkDelete}
+          />
           <div className="rounded-2xl border bg-white overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                    <th className="px-3 py-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={customers.length > 0 && selectedIds.length === customers.length}
+                        onChange={() => setSelectedIds(selectedIds.length === customers.length ? [] : customers.map((c) => c.id))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </th>
                     <th className="px-4 py-3 text-left">Customer</th>
                     <th className="px-4 py-3 text-left">City / Phone</th>
                     <th className="px-4 py-3 text-right">Total Sales</th>
@@ -564,7 +602,15 @@ export default function SalesBillingView({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {customers.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
+                    <tr key={c.id} className={deletingId === c.id ? 'erp-deleting' : selectedIds.includes(c.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(c.id)}
+                          onChange={() => setSelectedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                          className="w-3.5 h-3.5 accent-indigo-600"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">{c.name}</div>
                         <div className="text-[10px] text-slate-400">{c.id} {c.gstin ? `· ${c.gstin}` : ''}</div>
@@ -628,11 +674,31 @@ export default function SalesBillingView({
 
       {/* INVOICES LIST */}
       {subTab === 'invoices' && (
+        <div className="space-y-4">
+          <BulkActionBar
+            count={selectedIds.length}
+            itemLabel="invoice"
+            canDelete={canDelete}
+            totalCount={sales.length}
+            allSelected={selectedIds.length === sales.length && sales.length > 0}
+            onSelectAll={() => setSelectedIds(selectedIds.length === sales.length ? [] : sales.map((s) => s.id))}
+            onClear={() => setSelectedIds([])}
+            onExportSelected={handleExportCsv}
+            onBulkDelete={handleBulkDelete}
+          />
         <div className="rounded-2xl border bg-white overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <th className="px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sales.length > 0 && selectedIds.length === sales.length}
+                      onChange={() => setSelectedIds(selectedIds.length === sales.length ? [] : sales.map((s) => s.id))}
+                      className="w-3.5 h-3.5 accent-indigo-600"
+                    />
+                  </th>
                   <th className="px-4 py-3 text-left">Invoice #</th>
                   <th className="px-4 py-3 text-left">Date / Due</th>
                   <th className="px-4 py-3 text-left">Customer</th>
@@ -645,7 +711,15 @@ export default function SalesBillingView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {sales.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50">
+                  <tr key={inv.id} className={deletingId === inv.id ? 'erp-deleting' : selectedIds.includes(inv.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(inv.id)}
+                        onChange={() => setSelectedIds((p) => (p.includes(inv.id) ? p.filter((x) => x !== inv.id) : [...p, inv.id]))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-4 py-3 font-mono font-bold text-indigo-700">{inv.invoice_no}</td>
                     <td className="px-4 py-3 text-slate-500">{inv.date} (Due {inv.due_date})</td>
                     <td className="px-4 py-3 font-bold text-slate-900">{inv.customer_name}</td>
@@ -699,6 +773,7 @@ export default function SalesBillingView({
               </div>
             </div>
           )}
+        </div>
         </div>
       )}
 

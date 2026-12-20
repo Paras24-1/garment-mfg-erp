@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { Plus, Printer, Trash2, X, QrCode } from 'lucide-react';
 import BarcodeSvg from '@/components/BarcodeSvg';
+import BulkActionBar from '@/components/erp/BulkActionBar';
+import { downloadCsv } from '@/lib/exportCsv';
 import { Article, STAGE_DEFINITIONS, StageKey } from '@/types/erp';
 
 export default function ArticlesBarcodeView({
@@ -28,6 +30,11 @@ export default function ArticlesBarcodeView({
   const [printArticle, setPrintArticle] = useState<Article | null>(null);
   const [labelCount, setLabelCount] = useState(6);
   const [saving, setSaving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const toggleSelect = (id: string) =>
+    setSelectedIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,14 +76,29 @@ export default function ArticlesBarcodeView({
   const handleDelete = async (a: Article) => {
     if (!canDelete) return;
     if (!window.confirm(`Move Article ${a.code} to Trash?`)) return;
-    const res = await fetch(`/api/erp/articles?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved ${a.code} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingId(a.id);
+    try {
+      const res = await fetch(`/api/erp/articles?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved ${a.code} to Trash`);
+        setSelectedIds((p) => p.filter((x) => x !== a.id));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingId(null);
     }
+  };
+
+  const handleBulkDelete = async () => {
+    for (const id of selectedIds) {
+      await fetch(`/api/erp/articles?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedIds.length} product(s) to Trash`);
+    setSelectedIds([]);
+    await onRefresh();
   };
 
   return (
@@ -86,22 +108,66 @@ export default function ArticlesBarcodeView({
           <div className="text-sm font-black text-slate-900">Articles, Ready Stock &amp; Printable Barcodes</div>
           <div className="text-xs text-slate-500">Every article gets a scannable Code-128 barcode for direct sales billing</div>
         </div>
-        <button
-          onClick={() => setShowAdd(true)}
-          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" /> Add Article
-        </button>
+        <div className="flex items-center gap-2">
+          {articles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedIds(selectedIds.length === articles.length ? [] : articles.map((a) => a.id))}
+              className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              {selectedIds.length === articles.length ? 'Deselect All' : 'Select All'}
+            </button>
+          )}
+          <button
+            onClick={() => setShowAdd(true)}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> Add Article
+          </button>
+        </div>
       </div>
+
+      <BulkActionBar
+        count={selectedIds.length}
+        itemLabel="product"
+        canDelete={canDelete}
+        totalCount={articles.length}
+        allSelected={selectedIds.length === articles.length && articles.length > 0}
+        onSelectAll={() => setSelectedIds(selectedIds.length === articles.length ? [] : articles.map((a) => a.id))}
+        onClear={() => setSelectedIds([])}
+        onExportSelected={() => {
+          const picked = articles.filter((a) => selectedIds.includes(a.id));
+          downloadCsv(
+            `products-selected-${new Date().toISOString().slice(0, 10)}.csv`,
+            ['Code', 'Name', 'Category', 'Barcode', 'Sizes', 'Wholesale Rate', 'MRP', 'Ready Stock'],
+            picked.map((a) => [a.code, a.name, a.category, a.barcode, a.sizes, a.wholesale_rate, a.mrp, a.ready_stock || 0])
+          );
+          onToast('Exported selected products!');
+        }}
+        onBulkDelete={handleBulkDelete}
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {articles.map((a) => (
-          <div key={a.id} className="rounded-2xl border bg-white p-4 space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="text-[11px] font-mono font-black text-indigo-600">{a.code} · {a.category}</div>
-                <div className="text-sm font-black text-slate-900">{a.name}</div>
-                <div className="text-[11px] text-slate-500">Sizes: {a.sizes} · Std Fab: {a.std_fabric_per_pc} mtr/pc</div>
+          <div
+            key={a.id}
+            className={`rounded-2xl border bg-white p-4 space-y-3 transition-all ${
+              deletingId === a.id ? 'erp-deleting' : selectedIds.includes(a.id) ? 'ring-2 ring-indigo-500 border-indigo-400' : ''
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(a.id)}
+                  onChange={() => toggleSelect(a.id)}
+                  className="mt-1 w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+                />
+                <div>
+                  <div className="text-[11px] font-mono font-black text-indigo-600">{a.code} · {a.category}</div>
+                  <div className="text-sm font-black text-slate-900">{a.name}</div>
+                  <div className="text-[11px] text-slate-500">Sizes: {a.sizes} · Std Fab: {a.std_fabric_per_pc} mtr/pc</div>
+                </div>
               </div>
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
                 (a.ready_stock || 0) > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'

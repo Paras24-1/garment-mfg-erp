@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Plus, Trash2, CheckCircle2, Truck, Layers, Box, Users, IndianRupee, X, RotateCcw, Download } from 'lucide-react';
 import { FabricPurchase, MaterialPurchase, RAW_MATERIAL_CATEGORIES, Vendor } from '@/types/erp';
 import { downloadCsv } from '@/lib/exportCsv';
+import BulkActionBar from '@/components/erp/BulkActionBar';
 
 export default function PurchasesView({
   vendors,
@@ -69,6 +70,8 @@ export default function PurchasesView({
   const [grTarget, setGrTarget] = useState<FabricPurchase | null>(null);
   const [grQty, setGrQty] = useState('');
   const [grNotes, setGrNotes] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleSaveFabricGr = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,14 +252,31 @@ export default function PurchasesView({
   const handleDelete = async (type: 'fabric' | 'material' | 'vendor' | 'vendor_payment', id: string, label: string) => {
     if (!canDelete) return;
     if (!window.confirm(`Move ${label} to Trash?`)) return;
-    const res = await fetch(`/api/erp/purchases?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved ${label} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/erp/purchases?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved ${label} to Trash`);
+        setSelectedIds((p) => p.filter((x) => x !== id));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingId(null);
     }
+  };
+
+  const activeList = subTab === 'fabric' ? fabrics : subTab === 'material' ? materials : vendors;
+  const handleBulkDelete = async () => {
+    const delType = subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor';
+    for (const id of selectedIds) {
+      await fetch(`/api/erp/purchases?type=${delType}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedIds.length} ${delType}(s) to Trash`);
+    setSelectedIds([]);
+    await onRefresh();
   };
 
   return (
@@ -265,7 +285,7 @@ export default function PurchasesView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => setSubTab('fabric')}
+            onClick={() => { setSubTab('fabric'); setSelectedIds([]); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subTab === 'fabric' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
             }`}
@@ -273,7 +293,7 @@ export default function PurchasesView({
             <Layers className="w-3.5 h-3.5" /> Fabric Purchases ({fabrics.length})
           </button>
           <button
-            onClick={() => setSubTab('material')}
+            onClick={() => { setSubTab('material'); setSelectedIds([]); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subTab === 'material' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
             }`}
@@ -281,7 +301,7 @@ export default function PurchasesView({
             <Box className="w-3.5 h-3.5" /> Raw Materials &amp; Packing ({materials.length})
           </button>
           <button
-            onClick={() => setSubTab('vendors')}
+            onClick={() => { setSubTab('vendors'); setSelectedIds([]); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subTab === 'vendors' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
             }`}
@@ -326,6 +346,18 @@ export default function PurchasesView({
         </div>
       </div>
 
+      <BulkActionBar
+        count={selectedIds.length}
+        itemLabel={subTab === 'fabric' ? 'fabric' : subTab === 'material' ? 'material' : 'vendor'}
+        canDelete={canDelete}
+        totalCount={activeList.length}
+        allSelected={selectedIds.length === activeList.length && activeList.length > 0}
+        onSelectAll={() => setSelectedIds(selectedIds.length === activeList.length ? [] : activeList.map((x: any) => x.id))}
+        onClear={() => setSelectedIds([])}
+        onExportSelected={handleExportCsv}
+        onBulkDelete={handleBulkDelete}
+      />
+
       {/* FABRIC TABLE */}
       {subTab === 'fabric' && (
         <div className="rounded-2xl border bg-white overflow-hidden">
@@ -333,6 +365,14 @@ export default function PurchasesView({
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <th className="px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={fabrics.length > 0 && selectedIds.length === fabrics.length}
+                      onChange={() => setSelectedIds(selectedIds.length === fabrics.length ? [] : fabrics.map((f) => f.id))}
+                      className="w-3.5 h-3.5 accent-indigo-600"
+                    />
+                  </th>
                   <th className="px-4 py-3 text-left">ID / Date</th>
                   <th className="px-4 py-3 text-left">Vendor</th>
                   <th className="px-4 py-3 text-left">Fabric / GSM / Color</th>
@@ -346,7 +386,15 @@ export default function PurchasesView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {fabrics.map((f) => (
-                  <tr key={f.id} className="hover:bg-slate-50">
+                  <tr key={f.id} className={deletingId === f.id ? 'erp-deleting' : selectedIds.includes(f.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(f.id)}
+                        onChange={() => setSelectedIds((p) => (p.includes(f.id) ? p.filter((x) => x !== f.id) : [...p, f.id]))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="font-mono font-bold text-indigo-700">{f.id}</div>
                       <div className="text-[10px] text-slate-400">{f.date} {f.bill_no ? `· #${f.bill_no}` : ''}</div>
@@ -440,6 +488,14 @@ export default function PurchasesView({
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <th className="px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={materials.length > 0 && selectedIds.length === materials.length}
+                      onChange={() => setSelectedIds(selectedIds.length === materials.length ? [] : materials.map((m) => m.id))}
+                      className="w-3.5 h-3.5 accent-indigo-600"
+                    />
+                  </th>
                   <th className="px-4 py-3 text-left">ID / Date</th>
                   <th className="px-4 py-3 text-left">Vendor</th>
                   <th className="px-4 py-3 text-left">Category</th>
@@ -453,7 +509,15 @@ export default function PurchasesView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {materials.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50">
+                  <tr key={m.id} className={deletingId === m.id ? 'erp-deleting' : selectedIds.includes(m.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(m.id)}
+                        onChange={() => setSelectedIds((p) => (p.includes(m.id) ? p.filter((x) => x !== m.id) : [...p, m.id]))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="font-mono font-bold text-indigo-700">{m.id}</div>
                       <div className="text-[10px] text-slate-400">{m.date}</div>
@@ -518,6 +582,14 @@ export default function PurchasesView({
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                    <th className="px-3 py-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={vendors.length > 0 && selectedIds.length === vendors.length}
+                        onChange={() => setSelectedIds(selectedIds.length === vendors.length ? [] : vendors.map((v) => v.id))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </th>
                     <th className="px-4 py-3 text-left">Vendor</th>
                     <th className="px-4 py-3 text-left">Type / City</th>
                     <th className="px-4 py-3 text-right">Total Billed</th>
@@ -528,7 +600,15 @@ export default function PurchasesView({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {vendors.map((v) => (
-                    <tr key={v.id} className="hover:bg-slate-50">
+                    <tr key={v.id} className={deletingId === v.id ? 'erp-deleting' : selectedIds.includes(v.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(v.id)}
+                          onChange={() => setSelectedIds((p) => (p.includes(v.id) ? p.filter((x) => x !== v.id) : [...p, v.id]))}
+                          className="w-3.5 h-3.5 accent-indigo-600"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">{v.name}</div>
                         <div className="text-[10px] text-slate-400">{v.id} {v.gstin ? `· GST: ${v.gstin}` : ''}</div>

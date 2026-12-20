@@ -26,6 +26,14 @@ button[data-erp-busy="1"] {
   animation: erpSlide 1.1s ease-in-out infinite;
 }
 
+.erp-deleting {
+  background-color: #fff1f2 !important;
+  opacity: 0.45 !important;
+  transform: scale(0.985);
+  pointer-events: none;
+  transition: all 0.22s ease;
+}
+
 .erp-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;

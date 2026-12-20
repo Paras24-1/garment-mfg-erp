@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, IndianRupee, X } from 'lucide-react';
 import { STAGE_DEFINITIONS, StageKey, Worker } from '@/types/erp';
+import BulkActionBar from '@/components/erp/BulkActionBar';
+import { downloadCsv } from '@/lib/exportCsv';
 
 export default function WorkersAccountsView({
   workers,
@@ -31,6 +33,8 @@ export default function WorkersAccountsView({
   const [payAmt, setPayAmt] = useState('');
   const [payMode, setPayMode] = useState('Cash');
   const [payNotes, setPayNotes] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleAddWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,14 +89,29 @@ export default function WorkersAccountsView({
   const handleDelete = async (type: 'worker' | 'worker_payment', id: string, label: string) => {
     if (!canDelete) return;
     if (!window.confirm(`Move ${label} to Trash?`)) return;
-    const res = await fetch(`/api/erp/workers?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved ${label} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/erp/workers?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved ${label} to Trash`);
+        setSelectedIds((p) => p.filter((x) => x !== id));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingId(null);
     }
+  };
+
+  const handleBulkDelete = async () => {
+    for (const id of selectedIds) {
+      await fetch(`/api/erp/workers?type=worker&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedIds.length} worker(s) to Trash`);
+    setSelectedIds([]);
+    await onRefresh();
   };
 
   const filtered = workers.filter((w) => stageFilter === 'ALL' || w.stage === stageFilter);
@@ -126,11 +145,39 @@ export default function WorkersAccountsView({
         </button>
       </div>
 
+      <BulkActionBar
+        count={selectedIds.length}
+        itemLabel="worker"
+        canDelete={canDelete}
+        totalCount={filtered.length}
+        allSelected={selectedIds.length === filtered.length && filtered.length > 0}
+        onSelectAll={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map((w) => w.id))}
+        onClear={() => setSelectedIds([])}
+        onExportSelected={() => {
+          const picked = filtered.filter((w) => selectedIds.includes(w.id));
+          downloadCsv(
+            `workers-selected-${new Date().toISOString().slice(0, 10)}.csv`,
+            ['ID', 'Name', 'Stage', 'Rate', 'Lots', 'Pcs', 'Earned', 'Paid', 'Balance Due'],
+            picked.map((w) => [w.id, w.name, w.stage, w.default_rate, w.lots_count || 0, w.pcs_completed || 0, w.total_earned || 0, w.total_paid || 0, w.balance_due || 0])
+          );
+          onToast('Exported selected workers!');
+        }}
+        onBulkDelete={handleBulkDelete}
+      />
+
       <div className="rounded-2xl border bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-3 py-3 w-8">
+                  <input
+                    type="checkbox"
+                    checked={filtered.length > 0 && selectedIds.length === filtered.length}
+                    onChange={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map((w) => w.id))}
+                    className="w-3.5 h-3.5 accent-indigo-600"
+                  />
+                </th>
                 <th className="px-4 py-3 text-left">Worker / Unit</th>
                 <th className="px-4 py-3 text-left">Stage</th>
                 <th className="px-4 py-3 text-right">Default Rate</th>
@@ -146,7 +193,15 @@ export default function WorkersAccountsView({
               {filtered.map((w) => {
                 const stLabel = STAGE_DEFINITIONS.find((s) => s.key === w.stage)?.label || w.stage;
                 return (
-                  <tr key={w.id} className="hover:bg-slate-50">
+                  <tr key={w.id} className={deletingId === w.id ? 'erp-deleting' : selectedIds.includes(w.id) ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
+                    <td className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(w.id)}
+                        onChange={() => setSelectedIds((p) => (p.includes(w.id) ? p.filter((x) => x !== w.id) : [...p, w.id]))}
+                        className="w-3.5 h-3.5 accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">{w.name}</div>
                       <div className="text-[10px] text-slate-400">{w.id} {w.phone ? `· ${w.phone}` : ''}</div>

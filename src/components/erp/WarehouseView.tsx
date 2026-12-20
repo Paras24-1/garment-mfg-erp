@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Package, Plus, Trash2, Warehouse, X, ArrowUpRight, Download } from 'lucide-react';
 import { downloadCsv } from '@/lib/exportCsv';
+import BulkActionBar from '@/components/erp/BulkActionBar';
 
 export default function WarehouseView({
   articles,
@@ -24,6 +25,8 @@ export default function WarehouseView({
   const [entryType, setEntryType] = useState<'direct_in' | 'opening' | 'adjustment'>('direct_in');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const totalReadyPcs = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0), 0);
   const totalValue = articles.reduce((s, a) => s + (Number(a.ready_stock) || 0) * (Number(a.wholesale_rate) || 0), 0);
@@ -73,14 +76,29 @@ export default function WarehouseView({
   const handleDeleteEntry = async (id: string, label: string) => {
     if (!canDelete) return;
     if (!window.confirm(`Move ${label} to Trash?`)) return;
-    const res = await fetch(`/api/erp/warehouse?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Moved ${label} to Trash`);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Delete failed');
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/erp/warehouse?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Moved ${label} to Trash`);
+        setSelectedIds((p) => p.filter((x) => x !== id));
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Delete failed');
+      }
+    } finally {
+      setDeletingId(null);
     }
+  };
+
+  const handleBulkDeleteEntries = async () => {
+    for (const id of selectedIds) {
+      await fetch(`/api/erp/warehouse?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+    onToast(`Moved ${selectedIds.length} stock entr(y/ies) to Trash`);
+    setSelectedIds([]);
+    await onRefresh();
   };
 
   return (
@@ -201,6 +219,16 @@ export default function WarehouseView({
       </div>
 
       {/* Direct Ready Stock History */}
+      <BulkActionBar
+        count={selectedIds.length}
+        itemLabel="stock entry"
+        canDelete={canDelete}
+        totalCount={warehouseEntries.length}
+        allSelected={selectedIds.length === warehouseEntries.length && warehouseEntries.length > 0}
+        onSelectAll={() => setSelectedIds(selectedIds.length === warehouseEntries.length ? [] : warehouseEntries.map((w) => w.id))}
+        onClear={() => setSelectedIds([])}
+        onBulkDelete={handleBulkDeleteEntries}
+      />
       <div className="erp-card overflow-hidden">
         <div className="px-4 py-3 border-b bg-slate-50 text-xs font-black text-slate-800 flex items-center gap-1.5">
           <ArrowUpRight className="w-4 h-4 text-emerald-600" /> Direct Ready Stock Entries ({warehouseEntries.length})
@@ -209,6 +237,14 @@ export default function WarehouseView({
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                <th className="px-3 py-2.5 w-8">
+                  <input
+                    type="checkbox"
+                    checked={warehouseEntries.length > 0 && selectedIds.length === warehouseEntries.length}
+                    onChange={() => setSelectedIds(selectedIds.length === warehouseEntries.length ? [] : warehouseEntries.map((w) => w.id))}
+                    className="w-3.5 h-3.5 accent-indigo-600"
+                  />
+                </th>
                 <th className="px-4 py-2.5 text-left">Entry ID</th>
                 <th className="px-4 py-2.5 text-left">Date</th>
                 <th className="px-4 py-2.5 text-left">Product</th>
@@ -220,7 +256,15 @@ export default function WarehouseView({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {warehouseEntries.map((we) => (
-                <tr key={we.id}>
+                <tr key={we.id} className={deletingId === we.id ? 'erp-deleting' : selectedIds.includes(we.id) ? 'bg-indigo-50/60' : ''}>
+                  <td className="px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(we.id)}
+                      onChange={() => setSelectedIds((p) => (p.includes(we.id) ? p.filter((x) => x !== we.id) : [...p, we.id]))}
+                      className="w-3.5 h-3.5 accent-indigo-600"
+                    />
+                  </td>
                   <td className="px-4 py-2.5 font-mono font-bold text-indigo-700">{we.id}</td>
                   <td className="px-4 py-2.5 text-slate-500">{we.date}</td>
                   <td className="px-4 py-2.5 font-bold">{we.article_code} · {we.article_name}</td>
