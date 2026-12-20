@@ -18,7 +18,9 @@ function computeLotCostsAndShortage(lot: any) {
   );
 
   const packingStage = (lot.stages || []).find((st: any) => st.stage === 'packing');
-  const finalPacked = packingStage && packingStage.status === 'completed' ? Number(packingStage.output_qty) || 0 : 0;
+  const lastStage = (lot.stages || [])[(lot.stages || []).length - 1];
+  const finalStage = packingStage || lastStage;
+  const finalPacked = finalStage && finalStage.status === 'completed' ? Number(finalStage.output_qty) || 0 : 0;
   const denom = finalPacked > 0 ? finalPacked : issued;
 
   const fabPerPc = Number((totalFabQty / issued).toFixed(3));
@@ -124,19 +126,29 @@ export async function POST(req: Request) {
       }
 
       const date = body.date || new Date().toISOString().slice(0, 10);
-      const cuttingMaster = workers.find((w) => w.id === body.cutting_worker_id);
-      const cuttingRate = Number(body.cutting_rate ?? cuttingMaster?.default_rate ?? article.stage_rates?.cutting ?? 0) || 0;
+      const requestedOps: StageKey[] =
+        Array.isArray(body.operations) && body.operations.length > 0
+          ? body.operations
+          : Array.isArray(article.operations) && article.operations.length > 0
+            ? article.operations
+            : STAGE_DEFINITIONS.map((d) => d.key);
+      const activeDefs = STAGE_DEFINITIONS.filter((d) => requestedOps.includes(d.key));
+      const finalDefs = activeDefs.length > 0 ? activeDefs : STAGE_DEFINITIONS;
+      const firstDef = finalDefs[0];
 
-      const stages: LotStageEntry[] = STAGE_DEFINITIONS.map((def, idx) => {
+      const firstWorker = workers.find((w) => w.id === body.cutting_worker_id);
+      const firstRate = Number(body.cutting_rate ?? firstWorker?.default_rate ?? article.stage_rates?.[firstDef.key] ?? 0) || 0;
+
+      const stages: LotStageEntry[] = finalDefs.map((def, idx) => {
         if (idx === 0) {
           return {
             stage: def.key,
             label: def.label,
             optional: def.optional,
             status: 'in_progress',
-            worker_id: cuttingMaster?.id || '',
-            worker_name: cuttingMaster?.name || 'Cutting Master',
-            rate_per_pc: cuttingRate,
+            worker_id: firstWorker?.id || '',
+            worker_name: firstWorker?.name || firstDef.roleLabel,
+            rate_per_pc: firstRate,
             input_qty: issuedQty,
             output_qty: 0,
             rejection_qty: 0,
@@ -176,7 +188,7 @@ export async function POST(req: Request) {
         fabrics_used: fabricsUsed,
         materials_used: materialsUsed,
         stages,
-        current_stage: 'cutting',
+        current_stage: firstDef.key,
         status: 'in_production',
         notes: String(body.notes || '').trim(),
       };
@@ -189,7 +201,7 @@ export async function POST(req: Request) {
         entity_type: 'lot',
         entity_id: lotNo,
         label: `Lot #${lotNo} · ${article.code} (${issuedQty} pcs)`,
-        details: `Cutting: ${cuttingMaster?.name || 'Unassigned'} · Fabric/pc: ${newLot.fabric_per_pc}`,
+        details: `${firstDef.label}: ${firstWorker?.name || 'Unassigned'} · Fabric/pc: ${newLot.fabric_per_pc}`,
       });
       return NextResponse.json({ success: true, lot: newLot });
     }

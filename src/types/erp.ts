@@ -100,6 +100,7 @@ export interface Article {
   mrp: number;
   wholesale_rate: number;
   image?: string;
+  operations?: StageKey[];
   stage_rates: Partial<Record<StageKey, number>>;
   produced_qty?: number;
   sold_qty?: number;

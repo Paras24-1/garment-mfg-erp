@@ -163,19 +163,34 @@ export default function ProductionLotsView({
   const inStockMaterials = materials.filter((m) => m.remaining_qty > 0);
   const cuttingWorkers = workers.filter((w) => w.stage === 'cutting');
 
+  const selectedIssueArticle = articles.find((a) => a.id === articleId) || articles[0];
+  const issueOps: StageKey[] =
+    selectedIssueArticle?.operations && selectedIssueArticle.operations.length > 0
+      ? selectedIssueArticle.operations
+      : STAGE_DEFINITIONS.map((d) => d.key);
+  const firstOpDef = STAGE_DEFINITIONS.find((d) => d.key === issueOps[0]) || STAGE_DEFINITIONS[0];
+  const firstOpWorkers = workers.filter((w) => w.stage === firstOpDef.key);
+
   const openIssueModal = () => {
     if (articles.length === 0) {
       onToast('Create an Article in Article Master first');
       return;
     }
+    const firstArt = articles[0];
+    const ops: StageKey[] =
+      firstArt.operations && firstArt.operations.length > 0
+        ? firstArt.operations
+        : STAGE_DEFINITIONS.map((d) => d.key);
+    const fDef = STAGE_DEFINITIONS.find((d) => d.key === ops[0]) || STAGE_DEFINITIONS[0];
+    const fWorkers = workers.filter((w) => w.stage === fDef.key);
     const nextNo = lots.reduce((m, l) => Math.max(m, Number(l.lot_no) || 0), 0) + 1;
     setLotNo(String(nextNo));
     setLotDate(new Date().toISOString().slice(0, 10));
-    setArticleId(articles[0].id);
+    setArticleId(firstArt.id);
     setIssuedQty('');
-    const firstCut = cuttingWorkers[0];
-    setCuttingWorkerId(firstCut?.id || '');
-    setCuttingRate(String(firstCut?.default_rate || articles[0].stage_rates?.cutting || 0));
+    const firstW = fWorkers[0];
+    setCuttingWorkerId(firstW?.id || '');
+    setCuttingRate(String(firstW?.default_rate || firstArt.stage_rates?.[fDef.key] || 0));
     setFabRows(inStockFabrics[0] ? [{ fabric_id: inStockFabrics[0].id, qty: '' }] : [{ fabric_id: '', qty: '' }]);
     setMatRows([]);
     setLotNotes('');
@@ -194,6 +209,7 @@ export default function ProductionLotsView({
           action: 'issue_lot',
           date: lotDate,
           article_id: articleId,
+          operations: issueOps,
           issued_qty: Number(issuedQty) || 0,
           cutting_worker_id: cuttingWorkerId,
           cutting_rate: Number(cuttingRate) || 0,
@@ -847,7 +863,15 @@ export default function ProductionLotsView({
                       const id = e.target.value;
                       setArticleId(id);
                       const art = articles.find((a) => a.id === id);
-                      if (art?.stage_rates?.cutting) setCuttingRate(String(art.stage_rates.cutting));
+                      const ops: StageKey[] =
+                        art?.operations && art.operations.length > 0
+                          ? art.operations
+                          : STAGE_DEFINITIONS.map((d) => d.key);
+                      const fDef = STAGE_DEFINITIONS.find((d) => d.key === ops[0]) || STAGE_DEFINITIONS[0];
+                      const fWorkers = workers.filter((w) => w.stage === fDef.key);
+                      const firstW = fWorkers[0];
+                      setCuttingWorkerId(firstW?.id || '');
+                      setCuttingRate(String(firstW?.default_rate || art?.stage_rates?.[fDef.key] || 0));
                     }}
                     className="w-full px-3 py-2 rounded-xl border bg-white font-bold"
                   >
@@ -858,26 +882,36 @@ export default function ProductionLotsView({
                 </div>
               </div>
 
+              {/* Selected Operations for this Product */}
+              <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase text-slate-500 mr-1">Selected Operations:</span>
+                {STAGE_DEFINITIONS.filter((d) => issueOps.includes(d.key)).map((d, i) => (
+                  <span key={d.key} className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                    {i + 1}. {d.label}
+                  </span>
+                ))}
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="font-semibold block mb-1">Issued Qty (Pcs) *</label>
                   <input type="number" required min={1} value={issuedQty} onChange={(e) => setIssuedQty(e.target.value)} placeholder="e.g. 560" className="w-full px-3 py-2 rounded-xl border font-black" />
                 </div>
                 <div>
-                  <label className="font-semibold block mb-1">Cutting Master *</label>
+                  <label className="font-semibold block mb-1">{firstOpDef.roleLabel} *</label>
                   <select value={cuttingWorkerId} onChange={(e) => {
                     setCuttingWorkerId(e.target.value);
                     const w = workers.find((x) => x.id === e.target.value);
                     if (w?.default_rate) setCuttingRate(String(w.default_rate));
                   }} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
-                    <option value="">— Select Master —</option>
-                    {(cuttingWorkers.length > 0 ? cuttingWorkers : workers).map((w) => (
+                    <option value="">— Select {firstOpDef.roleLabel} —</option>
+                    {(firstOpWorkers.length > 0 ? firstOpWorkers : workers).map((w) => (
                       <option key={w.id} value={w.id}>{w.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold block mb-1">Cutting Rate (₹/pc)</label>
+                  <label className="font-semibold block mb-1">{firstOpDef.label} Rate (₹/pc)</label>
                   <input type="number" step="any" value={cuttingRate} onChange={(e) => setCuttingRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
                 </div>
               </div>
@@ -975,7 +1009,7 @@ export default function ProductionLotsView({
               <div className="flex gap-2">
                 <button type="button" onClick={() => setShowIssueModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 disabled:opacity-50 text-white font-bold">
-                  {saving ? 'Issuing...' : 'Issue Lot to Cutting'}
+                  {saving ? 'Issuing...' : `Issue Lot to ${firstOpDef.label}`}
                 </button>
               </div>
             </form>

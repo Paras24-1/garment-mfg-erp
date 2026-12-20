@@ -39,6 +39,7 @@ export async function POST(req: Request) {
       mrp: Math.max(0, Number(body.mrp) || 0),
       wholesale_rate: Math.max(0, Number(body.wholesale_rate) || 0),
       image: body.image ? String(body.image) : undefined,
+      operations: Array.isArray(body.operations) && body.operations.length > 0 ? body.operations : undefined,
       stage_rates: body.stage_rates || {},
     };
     articles.unshift(article);
@@ -74,6 +75,7 @@ export async function PATCH(req: Request) {
       mrp: body.mrp !== undefined ? Number(body.mrp) || 0 : articles[idx].mrp,
       wholesale_rate: body.wholesale_rate !== undefined ? Number(body.wholesale_rate) || 0 : articles[idx].wholesale_rate,
       image: body.image !== undefined ? (body.image ? String(body.image) : undefined) : articles[idx].image,
+      operations: Array.isArray(body.operations) && body.operations.length > 0 ? body.operations : articles[idx].operations,
       stage_rates: body.stage_rates ?? articles[idx].stage_rates,
     };
     await writeStore(KEY, FILE, articles);

@@ -27,6 +27,7 @@ export default function ArticlesBarcodeView({
   const [mrp, setMrp] = useState('');
   const [wholesaleRate, setWholesaleRate] = useState('');
   const [imageData, setImageData] = useState('');
+  const [selectedOps, setSelectedOps] = useState<StageKey[]>(STAGE_DEFINITIONS.map((s) => s.key));
   const [stageRates, setStageRates] = useState<Partial<Record<StageKey, string>>>({});
   const [printArticle, setPrintArticle] = useState<Article | null>(null);
   const [labelCount, setLabelCount] = useState(6);
@@ -38,7 +39,9 @@ export default function ArticlesBarcodeView({
   const openAddModal = () => {
     setEditId(null);
     setCode(''); setName(''); setCategory('Hoodie / Sweatshirt'); setSizes('M / L / XL');
-    setStdFab('1.35'); setMrp(''); setWholesaleRate(''); setImageData(''); setStageRates({});
+    setStdFab('1.35'); setMrp(''); setWholesaleRate(''); setImageData('');
+    setSelectedOps(STAGE_DEFINITIONS.map((s) => s.key));
+    setStageRates({});
     setShowAdd(true);
   };
 
@@ -52,6 +55,7 @@ export default function ArticlesBarcodeView({
     setMrp(String(a.mrp ?? ''));
     setWholesaleRate(String(a.wholesale_rate ?? ''));
     setImageData(a.image || '');
+    setSelectedOps(a.operations && a.operations.length > 0 ? a.operations : STAGE_DEFINITIONS.map((s) => s.key));
     const sr: Partial<Record<StageKey, string>> = {};
     STAGE_DEFINITIONS.forEach((s) => {
       if (a.stage_rates?.[s.key]) sr[s.key] = String(a.stage_rates[s.key]);
@@ -90,10 +94,14 @@ export default function ArticlesBarcodeView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
+    if (selectedOps.length === 0) {
+      onToast('Select at least 1 operation for this product');
+      return;
+    }
     setSaving(true);
     try {
       const numericRates: Partial<Record<StageKey, number>> = {};
-      STAGE_DEFINITIONS.forEach((s) => {
+      STAGE_DEFINITIONS.filter((s) => selectedOps.includes(s.key)).forEach((s) => {
         if (stageRates[s.key]) numericRates[s.key] = Number(stageRates[s.key]) || 0;
       });
       const res = await fetch('/api/erp/articles', {
@@ -108,6 +116,7 @@ export default function ArticlesBarcodeView({
           mrp: Number(mrp) || 0,
           wholesale_rate: Number(wholesaleRate) || 0,
           image: imageData || (editId ? '' : undefined),
+          operations: selectedOps,
           stage_rates: numericRates,
         }),
       });
@@ -349,10 +358,45 @@ export default function ArticlesBarcodeView({
                   </label>
                 </div>
               </div>
+              <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-indigo-950 text-[11px] uppercase">Select Operations / Stages ({selectedOps.length}/{STAGE_DEFINITIONS.length}) *</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOps(STAGE_DEFINITIONS.map((s) => s.key))}
+                    className="text-[10px] font-bold text-indigo-700 hover:underline"
+                  >
+                    Select All
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STAGE_DEFINITIONS.map((st) => {
+                    const checked = selectedOps.includes(st.key);
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() =>
+                          setSelectedOps((prev) =>
+                            prev.includes(st.key) ? prev.filter((k) => k !== st.key) : STAGE_DEFINITIONS.map((d) => d.key).filter((k) => k === st.key || prev.includes(k))
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                          checked
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {checked ? '✓ ' : ''}{st.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
                 <div className="font-bold text-slate-700 text-[11px] uppercase">Default Stage Rates (₹/pc · Optional)</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {STAGE_DEFINITIONS.map((st) => (
+                  {STAGE_DEFINITIONS.filter((st) => selectedOps.includes(st.key)).map((st) => (
                     <div key={st.key}>
                       <label className="text-[10px] text-slate-500 block">{st.label}</label>
                       <input
