@@ -210,6 +210,15 @@ export async function POST(req: Request) {
       const stage = lot.stages[stIdx];
       const mode = body.mode as 'assign' | 'complete' | 'skip';
 
+      // Enforce sequential order: all prior stages must be completed or skipped
+      const incompletePrior = (lot.stages || []).slice(0, stIdx).find((s: any) => s.status !== 'completed' && s.status !== 'skipped');
+      if (incompletePrior) {
+        return NextResponse.json(
+          { success: false, error: `Complete or skip "${incompletePrior.label}" first before updating "${stage.label}".` },
+          { status: 400 }
+        );
+      }
+
       if (mode === 'skip') {
         if (!stage.optional) {
           return NextResponse.json({ success: false, error: `${stage.label} is a required stage and cannot be skipped` }, { status: 400 });
