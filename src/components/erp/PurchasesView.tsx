@@ -784,7 +784,7 @@ export default function PurchasesView({
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Supplies</label>
                   <select value={vType} onChange={(e) => setVType(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border bg-white font-semibold">
-                    <option value="Both">Both Fabric &amp; Trims</option>
+                    <option value="Both">Both Fabric &amp; Raw Material</option>
                     <option value="Fabric">Fabric Only</option>
                     <option value="Raw Material">Raw Material Only</option>
                   </select>
@@ -958,7 +958,7 @@ export default function PurchasesView({
         <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
-              <span className="text-sm font-bold">Purchase Raw Material (Boxes, Buttons, Zips, Trims)</span>
+              <span className="text-sm font-bold">Purchase Raw Material (Boxes, Buttons, Zips, Labels)</span>
               <button onClick={() => setShowMatModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
             <form onSubmit={handleSaveMatBill} className="p-5 space-y-3.5 overflow-y-auto text-xs">

@@ -527,7 +527,7 @@ export default function ProductionLotsView({
                     }}
                     className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1"
                   >
-                    <Box className="w-3 h-3" /> + Trim
+                    <Box className="w-3 h-3" /> + Raw Material
                   </button>
                   {lot.status !== 'completed' && lot.issued_qty > 1 && (
                     <button
@@ -578,7 +578,7 @@ export default function ProductionLotsView({
                 <div className="px-4 sm:px-5 pb-4 pt-2 bg-slate-50/60 border-t border-slate-100 space-y-3">
                   <div className="text-[11px] text-slate-600 flex flex-wrap gap-3">
                     <span>Fabric/pc: <b>{lot.fabric_per_pc} mtr/kg</b></span>
-                    <span>Cost Breakdown: Fab <b>₹{lot.fabric_cost_per_pc}</b> + Trim <b>₹{lot.material_cost_per_pc}</b> + Labour <b>₹{lot.labour_cost_per_pc}</b></span>
+                    <span>Cost Breakdown: Fab <b>₹{lot.fabric_cost_per_pc}</b> + Raw Material <b>₹{lot.material_cost_per_pc}</b> + Labour <b>₹{lot.labour_cost_per_pc}</b></span>
                     {lot.notes && <span>Notes: <b>{lot.notes}</b></span>}
                   </div>
                   {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
@@ -776,7 +776,7 @@ export default function ProductionLotsView({
               {/* Selectable Raw Materials */}
               <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-950">Raw Materials / Trims Used (Box, Button, Zip, Label)</span>
+                  <span className="font-bold text-amber-950">Raw Materials Used (Box, Button, Zip, Label)</span>
                   <button type="button" onClick={() => setMatRows((p) => [...p, { material_id: inStockMaterials[0]?.id || '', qty: '' }])} className="text-[11px] font-bold text-amber-800 hover:underline">
                     + Add Raw Material
                   </button>
@@ -822,7 +822,7 @@ export default function ProductionLotsView({
                   <div className="font-black text-sm text-emerald-400">₹{(previewFabCost / previewQty).toFixed(2)}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Trim Cost / Pc</div>
+                  <div className="text-[10px] text-slate-400">Raw Material Cost / Pc</div>
                   <div className="font-black text-sm text-amber-400">₹{(previewMatCost / previewQty).toFixed(2)}</div>
                 </div>
               </div>
@@ -1095,7 +1095,7 @@ export default function ProductionLotsView({
                     onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value } : r)))}
                     className="col-span-7 px-2.5 py-2 rounded-xl border bg-white font-bold"
                   >
-                    <option value="">— Select Trim / Material —</option>
+                    <option value="">— Select Raw Material —</option>
                     {inStockMaterials.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.category}: {m.item_name} ({m.remaining_qty} {m.unit} left · ₹{m.rate})
