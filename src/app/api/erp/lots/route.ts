@@ -611,6 +611,61 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, lot: lots[idx] });
     }
 
+    if (action === 'set_lot_materials') {
+      const [lots, materials] = await Promise.all([
+        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
+        readStore<any[]>('mfg:materials', 'materials.json', []),
+      ]);
+      const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
+      if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
+
+      const lot = lots[idx];
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const mergedMap = new Map<string, number>();
+      for (const item of rawItems) {
+        const q = Number(item.qty) || 0;
+        if (!item.material_id || q <= 0) continue;
+        mergedMap.set(item.material_id, (mergedMap.get(item.material_id) || 0) + q);
+      }
+
+      const nextMaterials: any[] = [];
+      for (const [matId, qty] of mergedMap.entries()) {
+        const mat = materials.find((m) => m.id === matId);
+        if (!mat) return NextResponse.json({ success: false, error: 'Selected raw material not found' }, { status: 400 });
+        const usedInOtherLots = lots
+          .filter((l) => Number(l.lot_no) !== Number(lot.lot_no))
+          .reduce(
+            (s, l) => s + (l.materials_used || []).filter((x: any) => x.material_id === mat.id).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0),
+            0
+          );
+        const rem = Math.max(0, (Number(mat.qty) || 0) - usedInOtherLots);
+        if (qty > rem + 0.01) {
+          return NextResponse.json({ success: false, error: `Insufficient raw material "${mat.item_name}": only ${rem} ${mat.unit} available` }, { status: 400 });
+        }
+        nextMaterials.push({
+          material_id: mat.id,
+          item_name: mat.item_name,
+          category: mat.category,
+          unit: mat.unit,
+          qty: Number(qty.toFixed(2)),
+          rate: Number(mat.rate) || 0,
+          cost: Number((qty * (Number(mat.rate) || 0)).toFixed(2)),
+        });
+      }
+
+      lot.materials_used = nextMaterials;
+      lots[idx] = computeLotCostsAndShortage(lot);
+      await writeStore(LOTS_KEY, LOTS_FILE, lots);
+      await logAudit(req, {
+        action: 'EDIT',
+        entity_type: 'lot',
+        entity_id: lot.lot_no,
+        label: `Updated Raw Materials on Lot #${lot.lot_no}`,
+        details: nextMaterials.length > 0 ? nextMaterials.map((a) => `${a.item_name} (${a.qty} ${a.unit})`).join(', ') : 'Cleared all raw materials',
+      });
+      return NextResponse.json({ success: true, lot: lots[idx] });
+    }
+
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

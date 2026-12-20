@@ -106,19 +106,19 @@ export default function ProductionLotsView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'add_lot_material',
+          action: 'set_lot_materials',
           lot_no: addMatLot.lot_no,
           items: extraMatRows.map((r) => ({ material_id: r.material_id, qty: Number(r.qty) || 0 })),
         }),
       });
       const json = await res.json();
       if (json.success) {
-        onToast(`Added raw material(s) to Lot #${addMatLot.lot_no}`);
+        onToast(`Updated raw material(s) on Lot #${addMatLot.lot_no}`);
         setAddMatLot(null);
         setExtraMatRows([]);
         await onRefresh();
       } else {
-        onToast(json.error || 'Failed to add raw material');
+        onToast(json.error || 'Failed to update raw material');
       }
     } finally {
       setSaving(false);
@@ -518,16 +518,21 @@ export default function ProductionLotsView({
                 <div className="flex items-center gap-1.5 flex-wrap shrink-0" onClick={(e) => e.stopPropagation()}>
                   <button
                     onClick={() => {
-                      if (inStockMaterials.length === 0) {
+                      const existing = Array.isArray(lot.materials_used) ? lot.materials_used : [];
+                      if (existing.length === 0 && inStockMaterials.length === 0) {
                         onToast('Add Raw Materials in Fabric & Raw Materials first');
                         return;
                       }
                       setAddMatLot(lot);
-                      setExtraMatRows([{ material_id: inStockMaterials[0]?.id || '', qty: '' }]);
+                      setExtraMatRows(
+                        existing.length > 0
+                          ? existing.map((m) => ({ material_id: m.material_id, qty: String(m.qty) }))
+                          : [{ material_id: inStockMaterials[0]?.id || '', qty: '' }]
+                      );
                     }}
                     className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1"
                   >
-                    <Box className="w-3 h-3" /> + Raw Material
+                    <Box className="w-3 h-3" /> {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 ? 'Edit Raw Material' : '+ Raw Material'}
                   </button>
                   {lot.status !== 'completed' && lot.issued_qty > 1 && (
                     <button
@@ -582,12 +587,22 @@ export default function ProductionLotsView({
                     {lot.notes && <span>Notes: <b>{lot.notes}</b></span>}
                   </div>
                   {Array.isArray(lot.materials_used) && lot.materials_used.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {lot.materials_used.map((m, idx) => (
                         <span key={idx} className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
                           {m.category}: {m.item_name} ({m.qty} {m.unit})
                         </span>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMatLot(lot);
+                          setExtraMatRows(lot.materials_used.map((m) => ({ material_id: m.material_id, qty: String(m.qty) })));
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-[10px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Edit3 className="w-2.5 h-2.5" /> Edit
+                      </button>
                     </div>
                   )}
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
@@ -1075,44 +1090,50 @@ export default function ProductionLotsView({
         );
       })()}
 
-      {/* ADD RAW MATERIAL TO EXISTING LOT MODAL */}
+      {/* ADD / EDIT RAW MATERIAL TO EXISTING LOT MODAL */}
       {addMatLot && (
         <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between shrink-0">
-              <span className="text-sm font-bold">Add Raw Material — Lot #{addMatLot.lot_no}</span>
+              <span className="text-sm font-bold">Raw Materials — Lot #{addMatLot.lot_no}</span>
               <button type="button" onClick={() => setAddMatLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
             <form onSubmit={handleSaveExtraMaterial} className="p-5 space-y-3 text-xs overflow-y-auto">
               <div className="text-[11px] text-slate-500">
-                Attach Packing Boxes, Buttons, Zips, Labels, etc. to <b>{addMatLot.article_code}</b> ({addMatLot.issued_qty} pcs). Cost/pc updates automatically.
+                Add or edit Packing Boxes, Buttons, Zips, Labels, etc. on <b>{addMatLot.article_code}</b> ({addMatLot.issued_qty} pcs). Cost/pc updates automatically.
               </div>
-              {extraMatRows.map((row, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                  <select
-                    required
-                    value={row.material_id}
-                    onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value } : r)))}
-                    className="col-span-7 px-2.5 py-2 rounded-xl border bg-white font-bold"
-                  >
-                    <option value="">— Select Raw Material —</option>
-                    {inStockMaterials.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.category}: {m.item_name} ({m.remaining_qty} {m.unit} left · ₹{m.rate})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    required
-                    value={row.qty}
-                    onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
-                    placeholder="Qty"
-                    className={`${extraMatRows.length > 1 ? 'col-span-4' : 'col-span-5'} px-2.5 py-2 rounded-xl border font-bold`}
-                  />
-                  {extraMatRows.length > 1 && (
+              {extraMatRows.length === 0 ? (
+                <div className="p-3 rounded-xl bg-slate-50 border text-slate-500 text-center">
+                  No raw materials assigned. Click <b>+ Add Another Material Row</b> or save to clear all.
+                </div>
+              ) : (
+                extraMatRows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      required
+                      value={row.material_id}
+                      onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value } : r)))}
+                      className="col-span-7 px-2.5 py-2 rounded-xl border bg-white font-bold"
+                    >
+                      <option value="">— Select Raw Material —</option>
+                      {materials
+                        .filter((m) => m.remaining_qty > 0 || m.id === row.material_id)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.category}: {m.item_name} ({m.remaining_qty} {m.unit} left · ₹{m.rate})
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0.01"
+                      required
+                      value={row.qty}
+                      onChange={(e) => setExtraMatRows((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                      placeholder="Qty"
+                      className="col-span-4 px-2.5 py-2 rounded-xl border font-bold"
+                    />
                     <button
                       type="button"
                       onClick={() => setExtraMatRows((p) => p.filter((_, i) => i !== idx))}
@@ -1121,12 +1142,12 @@ export default function ProductionLotsView({
                     >
                       ×
                     </button>
-                  )}
-                </div>
-              ))}
+                  </div>
+                ))
+              )}
               <button
                 type="button"
-                onClick={() => setExtraMatRows((p) => [...p, { material_id: inStockMaterials[0]?.id || '', qty: '' }])}
+                onClick={() => setExtraMatRows((p) => [...p, { material_id: inStockMaterials[0]?.id || materials[0]?.id || '', qty: '' }])}
                 className="text-xs font-bold text-amber-700 hover:underline"
               >
                 + Add Another Material Row
@@ -1134,7 +1155,7 @@ export default function ProductionLotsView({
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setAddMatLot(null)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-amber-600 disabled:opacity-50 text-white font-bold">
-                  {saving ? 'Attaching...' : 'Attach to Lot'}
+                  {saving ? 'Saving...' : 'Save Raw Materials'}
                 </button>
               </div>
             </form>
