@@ -27,35 +27,42 @@ export default function ArticlesBarcodeView({
   const [stageRates, setStageRates] = useState<Partial<Record<StageKey, string>>>({});
   const [printArticle, setPrintArticle] = useState<Article | null>(null);
   const [labelCount, setLabelCount] = useState(6);
+  const [saving, setSaving] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericRates: Partial<Record<StageKey, number>> = {};
-    STAGE_DEFINITIONS.forEach((s) => {
-      if (stageRates[s.key]) numericRates[s.key] = Number(stageRates[s.key]) || 0;
-    });
-    const res = await fetch('/api/erp/articles', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code,
-        name,
-        category,
-        sizes,
-        std_fabric_per_pc: Number(stdFab) || 0,
-        mrp: Number(mrp) || 0,
-        wholesale_rate: Number(wholesaleRate) || 0,
-        stage_rates: numericRates,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(`Saved Article ${json.article.code} (Barcode: ${json.article.barcode})`);
-      setShowAdd(false);
-      setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setStageRates({});
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Failed to save article');
+    if (saving) return;
+    setSaving(true);
+    try {
+      const numericRates: Partial<Record<StageKey, number>> = {};
+      STAGE_DEFINITIONS.forEach((s) => {
+        if (stageRates[s.key]) numericRates[s.key] = Number(stageRates[s.key]) || 0;
+      });
+      const res = await fetch('/api/erp/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          name,
+          category,
+          sizes,
+          std_fabric_per_pc: Number(stdFab) || 0,
+          mrp: Number(mrp) || 0,
+          wholesale_rate: Number(wholesaleRate) || 0,
+          stage_rates: numericRates,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(`Saved Article ${json.article.code} (Barcode: ${json.article.barcode})`);
+        setShowAdd(false);
+        setCode(''); setName(''); setMrp(''); setWholesaleRate(''); setStageRates({});
+        await onRefresh();
+      } else {
+        onToast(json.error || 'Failed to save article');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -198,7 +205,9 @@ export default function ArticlesBarcodeView({
               </div>
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setShowAdd(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Save Article</button>
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Saving...' : 'Save Article'}
+                </button>
               </div>
             </form>
           </div>
