@@ -163,8 +163,8 @@ export default function WorkersAccountsView({
           const picked = filtered.filter((w) => selectedIds.includes(w.id));
           downloadCsv(
             `workers-selected-${new Date().toISOString().slice(0, 10)}.csv`,
-            ['ID', 'Name', 'Stage', 'Rate', 'Lots', 'Pcs', 'Earned', 'Paid', 'Balance Due'],
-            picked.map((w) => [w.id, w.name, w.stage, w.default_rate, w.lots_count || 0, w.pcs_completed || 0, w.total_earned || 0, w.total_paid || 0, w.balance_due || 0])
+            ['ID', 'Name', 'Stage', 'Lots', 'Pcs', 'Earned', 'Paid', 'Balance Due'],
+            picked.map((w) => [w.id, w.name, w.stage, w.lots_count || 0, w.pcs_completed || 0, w.total_earned || 0, w.total_paid || 0, w.balance_due || 0])
           );
           onToast('Exported selected workers!');
         }}
@@ -186,7 +186,6 @@ export default function WorkersAccountsView({
                 </th>
                 <th className="px-4 py-3 text-left">Worker / Unit</th>
                 <th className="px-4 py-3 text-left">Stage</th>
-                <th className="px-4 py-3 text-right">Default Rate</th>
                 <th className="px-4 py-3 text-right">Lots / Pcs</th>
                 <th className="px-4 py-3 text-right">Shortage</th>
                 <th className="px-4 py-3 text-right">Earned</th>
@@ -213,7 +212,6 @@ export default function WorkersAccountsView({
                       <div className="text-[10px] text-slate-400">{w.id} {w.phone ? `· ${w.phone}` : ''}</div>
                     </td>
                     <td className="px-4 py-3"><span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px]">{stLabel}</span></td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{w.default_rate}/pc</td>
                     <td className="px-4 py-3 text-right">{w.lots_count || 0} lots · {w.pcs_completed || 0} pcs</td>
                     <td className="px-4 py-3 text-right text-rose-600 font-semibold">{w.shortage_pcs || 0} pcs</td>
                     <td className="px-4 py-3 text-right font-bold">₹{(w.total_earned || 0).toLocaleString('en-IN')}</td>
