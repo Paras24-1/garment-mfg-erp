@@ -53,6 +53,20 @@ export default function WarehouseView({
   const completedLots = lots.filter((l) => l.status === 'completed' || Number(l.final_packed_qty) > 0);
   const totalIncomingPcs = incomingLots.reduce((s, l) => s + (Number(l.incoming_qty) || 0), 0);
 
+  const getProductAvgCostPerPc = (a: any) => {
+    const prodLots = lots.filter(
+      (l) => (l.article_id === a.id || l.article_code === a.code) && (Number(l.total_cost_per_pc ?? l.cost_per_pc) || 0) > 0
+    );
+    if (prodLots.length === 0) return 0;
+    const totalCost = prodLots.reduce((s, l) => {
+      const c = Number(l.total_cost_per_pc ?? l.cost_per_pc) || 0;
+      const q = Number(l.final_packed_qty || l.issued_qty) || 1;
+      return s + c * q;
+    }, 0);
+    const totalQty = prodLots.reduce((s, l) => s + (Number(l.final_packed_qty || l.issued_qty) || 1), 0);
+    return totalQty > 0 ? Number((totalCost / totalQty).toFixed(2)) : 0;
+  };
+
   const filteredArticles = articles.filter((a) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
@@ -141,8 +155,8 @@ export default function WarehouseView({
             onClick={() =>
               downloadCsv(
                 `warehouse-stock-${new Date().toISOString().slice(0, 10)}.csv`,
-                ['Product Code', 'Name', 'Barcode', 'From Lots', 'Direct Entry', 'Sold', 'Ready Stock', 'Wholesale Value'],
-                filteredArticles.map((a) => [a.code, a.name, a.barcode, a.lot_produced_qty ?? a.produced_qty ?? 0, a.direct_stock_qty || 0, a.sold_qty || 0, a.ready_stock || 0, (a.ready_stock || 0) * (a.wholesale_rate || 0)])
+                ['Product Code', 'Name', 'Barcode', 'From Lots', 'Direct Entry', 'Sold', 'Ready Stock', 'Avg Cost / Pc', 'Wholesale Value'],
+                filteredArticles.map((a) => [a.code, a.name, a.barcode, a.lot_produced_qty ?? a.produced_qty ?? 0, a.direct_stock_qty || 0, a.sold_qty || 0, a.ready_stock || 0, getProductAvgCostPerPc(a), (a.ready_stock || 0) * (a.wholesale_rate || 0)])
               )
             }
             className="px-3.5 py-2.5 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5"
@@ -211,6 +225,7 @@ export default function WarehouseView({
                 <th className="px-4 py-2.5 text-right">Direct Entry</th>
                 <th className="px-4 py-2.5 text-right">Sold</th>
                 <th className="px-4 py-2.5 text-right">Available Ready</th>
+                <th className="px-4 py-2.5 text-right">Avg Cost / Pc</th>
                 <th className="px-4 py-2.5 text-right">Stock Value</th>
               </tr>
             </thead>
@@ -218,6 +233,7 @@ export default function WarehouseView({
               {filteredArticles.map((a) => {
                 const ready = Number(a.ready_stock) || 0;
                 const val = ready * (Number(a.wholesale_rate) || 0);
+                const avgCost = getProductAvgCostPerPc(a);
                 const artIncomingLots = incomingLots.filter((l) => l.article_id === a.id || l.article_code === a.code);
                 const artIncomingQty = artIncomingLots.reduce((s, l) => s + (Number(l.incoming_qty) || 0), 0);
                 const artCompletedLots = completedLots.filter((l) => l.article_id === a.id || l.article_code === a.code);
@@ -255,12 +271,15 @@ export default function WarehouseView({
                         {ready} pcs
                       </span>
                     </td>
+                    <td className="px-4 py-2.5 text-right font-bold text-slate-700">
+                      {avgCost > 0 ? `₹${avgCost.toLocaleString('en-IN')}` : '—'}
+                    </td>
                     <td className="px-4 py-2.5 text-right font-bold">₹{val.toLocaleString('en-IN')}</td>
                   </tr>
                 );
               })}
               {filteredArticles.length === 0 && (
-                <tr><td colSpan={9} className="p-6 text-center text-slate-400">No products found.</td></tr>
+                <tr><td colSpan={10} className="p-6 text-center text-slate-400">No products found.</td></tr>
               )}
             </tbody>
           </table>
@@ -336,7 +355,7 @@ export default function WarehouseView({
                     <td className="px-4 py-2.5 font-bold text-slate-900">{l.article_code} · {l.article_name}</td>
                     <td className="px-4 py-2.5 text-right text-slate-500">{l.issued_qty} pcs</td>
                     <td className="px-4 py-2.5 text-right font-black text-emerald-600">+{l.final_packed_qty || 0} pcs</td>
-                    <td className="px-4 py-2.5 text-right font-bold">₹{l.cost_per_pc || 0}</td>
+                    <td className="px-4 py-2.5 text-right font-bold">₹{Number(l.total_cost_per_pc ?? l.cost_per_pc ?? 0).toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>
