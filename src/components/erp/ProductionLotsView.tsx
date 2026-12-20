@@ -52,7 +52,14 @@ export default function ProductionLotsView({
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
-  const [stageFilter, setStageFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | StageKey>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
+  const [stageFilter, setStageFilter] = useState<'ALL' | StageKey>('ALL');
+  const [articleFilter, setArticleFilter] = useState<string>('ALL');
+  const [workerFilter, setWorkerFilter] = useState<string>('ALL');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [onlyShortage, setOnlyShortage] = useState(false);
+  const [sortBy, setSortBy] = useState<'lot_desc' | 'lot_asc' | 'date_desc' | 'date_asc' | 'qty_desc' | 'shortage_desc'>('lot_desc');
   const [searchText, setSearchText] = useState('');
   const [expandedLotNos, setExpandedLotNos] = useState<number[]>([]);
   const [visibleCount, setVisibleCount] = useState(50);
@@ -350,20 +357,59 @@ export default function ProductionLotsView({
     await onRefresh();
   };
 
-  const filteredLots = lots.filter((l) => {
-    if (stageFilter === 'ACTIVE' && l.status === 'completed') return false;
-    if (stageFilter === 'COMPLETED' && l.status !== 'completed') return false;
-    if (stageFilter !== 'ALL' && stageFilter !== 'ACTIVE' && stageFilter !== 'COMPLETED' && l.current_stage !== stageFilter) return false;
-    if (searchText.trim()) {
-      const q = searchText.trim().toLowerCase();
-      return (
-        String(l.lot_no).includes(q) ||
-        String(l.article_code || '').toLowerCase().includes(q) ||
-        String(l.article_name || '').toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  const filteredLots = lots
+    .filter((l) => {
+      if (statusFilter === 'ACTIVE' && l.status === 'completed') return false;
+      if (statusFilter === 'COMPLETED' && l.status !== 'completed') return false;
+      if (stageFilter !== 'ALL' && l.current_stage !== stageFilter) return false;
+      if (articleFilter !== 'ALL' && l.article_id !== articleFilter && l.article_code !== articleFilter) return false;
+      if (workerFilter !== 'ALL') {
+        const hasWorker = (l.stages || []).some(
+          (st) =>
+            st.worker_id === workerFilter ||
+            (Array.isArray(st.workers) && st.workers.some((w) => w.worker_id === workerFilter))
+        );
+        if (!hasWorker) return false;
+      }
+      if (dateFrom && (l.date || '') < dateFrom) return false;
+      if (dateTo && (l.date || '') > dateTo) return false;
+      if (onlyShortage && (Number(l.total_shortage_qty) || 0) <= 0) return false;
+      if (searchText.trim()) {
+        const q = searchText.trim().toLowerCase();
+        const workerMatch = (l.stages || []).some(
+          (st) =>
+            String(st.worker_name || '').toLowerCase().includes(q) ||
+            (Array.isArray(st.workers) && st.workers.some((w) => String(w.worker_name || '').toLowerCase().includes(q)))
+        );
+        const fabMatch = (l.fabrics_used || []).some((f) => String(f.fabric_name || '').toLowerCase().includes(q));
+        return (
+          String(l.lot_no).includes(q) ||
+          String(l.article_code || '').toLowerCase().includes(q) ||
+          String(l.article_name || '').toLowerCase().includes(q) ||
+          String(l.notes || '').toLowerCase().includes(q) ||
+          workerMatch ||
+          fabMatch
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'lot_asc') return (Number(a.lot_no) || 0) - (Number(b.lot_no) || 0);
+      if (sortBy === 'date_desc') return (b.date || '').localeCompare(a.date || '');
+      if (sortBy === 'date_asc') return (a.date || '').localeCompare(b.date || '');
+      if (sortBy === 'qty_desc') return (Number(b.issued_qty) || 0) - (Number(a.issued_qty) || 0);
+      if (sortBy === 'shortage_desc') return (Number(b.total_shortage_pct) || 0) - (Number(a.total_shortage_pct) || 0);
+      return (Number(b.lot_no) || 0) - (Number(a.lot_no) || 0);
+    });
+  const hasActiveFilters =
+    statusFilter !== 'ALL' ||
+    stageFilter !== 'ALL' ||
+    articleFilter !== 'ALL' ||
+    workerFilter !== 'ALL' ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo) ||
+    onlyShortage ||
+    Boolean(searchText.trim());
   const visibleLots = filteredLots.slice(0, visibleCount);
 
   // Live Issue Lot preview calculations
@@ -380,57 +426,141 @@ export default function ProductionLotsView({
 
   return (
     <div className="space-y-5">
-      {/* Header & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {(['ALL', 'ACTIVE', 'COMPLETED'] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setStageFilter(f)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                stageFilter === f ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
-              }`}
-            >
-              {f === 'ALL' ? `All Lots (${lots.length})` : f === 'ACTIVE' ? 'In Production' : 'Completed'}
-            </button>
-          ))}
-          <select
-            value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700"
-          >
-            <option value="ALL">Filter by Current Stage…</option>
-            {STAGE_DEFINITIONS.map((st) => (
-              <option key={st.key} value={st.key}>{st.label}</option>
+      {/* Header & Multi-Filter Bar */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', 'ACTIVE', 'COMPLETED'] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setStatusFilter(f)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                  statusFilter === f ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'
+                }`}
+              >
+                {f === 'ALL' ? `All Lots (${lots.length})` : f === 'ACTIVE' ? 'In Production' : 'Completed'}
+              </button>
             ))}
-          </select>
-          <div className="relative">
+            <span className="text-[11px] font-bold text-slate-500 ml-1">
+              Showing {filteredLots.length} of {lots.length}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {filteredLots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedNos(selectedNos.length === filteredLots.length ? [] : filteredLots.map((l) => l.lot_no))}
+                className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+              >
+                {selectedNos.length === filteredLots.length ? 'Deselect All' : 'Select All'}
+              </button>
+            )}
+            <button
+              onClick={openIssueModal}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> Issue New Lot
+            </button>
+          </div>
+        </div>
+
+        <div className="erp-card p-3 flex flex-wrap items-center gap-2 text-xs">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Search Lot # or Product..."
-              className="pl-8 pr-3 py-1.5 rounded-xl border bg-white text-xs w-44 sm:w-52"
+              placeholder="Search Lot #, Product, Worker, Fabric..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border bg-white text-xs"
             />
           </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {filteredLots.length > 0 && (
+          <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value as any)}
+            className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700"
+          >
+            <option value="ALL">All Stages</option>
+            {STAGE_DEFINITIONS.map((st) => (
+              <option key={st.key} value={st.key}>{st.label}</option>
+            ))}
+          </select>
+          <select
+            value={articleFilter}
+            onChange={(e) => setArticleFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700 max-w-[170px]"
+          >
+            <option value="ALL">All Products</option>
+            {articles.map((a) => (
+              <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+            ))}
+          </select>
+          <select
+            value={workerFilter}
+            onChange={(e) => setWorkerFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700 max-w-[160px]"
+          >
+            <option value="ALL">All Workers</option>
+            {workers.map((w) => (
+              <option key={w.id} value={w.id}>{w.name}</option>
+            ))}
+          </select>
+          <div className="flex items-center gap-1">
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              title="From Date"
+              className="px-2 py-1.5 rounded-xl border bg-white text-xs"
+            />
+            <span className="text-slate-400">–</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              title="To Date"
+              className="px-2 py-1.5 rounded-xl border bg-white text-xs"
+            />
+          </div>
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border bg-white font-bold text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={onlyShortage}
+              onChange={(e) => setOnlyShortage(e.target.checked)}
+              className="accent-rose-600"
+            />
+            Shortage Only
+          </label>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700"
+          >
+            <option value="lot_desc">Lot # High → Low</option>
+            <option value="lot_asc">Lot # Low → High</option>
+            <option value="date_desc">Date Newest</option>
+            <option value="date_asc">Date Oldest</option>
+            <option value="qty_desc">Highest Qty</option>
+            <option value="shortage_desc">Highest Shortage %</option>
+          </select>
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => setSelectedNos(selectedNos.length === filteredLots.length ? [] : filteredLots.map((l) => l.lot_no))}
-              className="px-3 py-2 rounded-xl border bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setStageFilter('ALL');
+                setArticleFilter('ALL');
+                setWorkerFilter('ALL');
+                setDateFrom('');
+                setDateTo('');
+                setOnlyShortage(false);
+                setSearchText('');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold hover:bg-rose-100"
             >
-              {selectedNos.length === filteredLots.length ? 'Deselect All' : 'Select All'}
+              Clear Filters
             </button>
           )}
-          <button
-            onClick={openIssueModal}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <Plus className="w-4 h-4" /> Issue New Lot
-          </button>
         </div>
       </div>
 
