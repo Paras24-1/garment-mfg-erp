@@ -7,8 +7,8 @@ import { downloadCsv } from '@/lib/exportCsv';
 interface DayBookRow {
   id: string;
   date: string;
-  type: 'Customer Receipt' | 'Sales Invoice' | 'Vendor Payment' | 'Worker Payment' | 'Fabric Purchase' | 'Material Purchase' | 'Fabric GR' | 'Sales Return';
-  flow: 'inflow' | 'outflow' | 'sale' | 'purchase' | 'return';
+  type: 'Customer Receipt' | 'Sales Payment' | 'Vendor Payment' | 'Worker Payment' | 'Fabric Purchase' | 'Material Purchase' | 'Fabric GR' | 'Sales Return';
+  flow: 'inflow' | 'outflow' | 'purchase' | 'return';
   party: string;
   ref: string;
   mode: string;
@@ -36,37 +36,50 @@ export default function DayBookView({
   salesReturns?: any[];
 }) {
   const [dateFilter, setDateFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'inflow' | 'outflow' | 'sale' | 'purchase' | 'return'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'inflow' | 'outflow' | 'purchase' | 'return'>('all');
   const [search, setSearch] = useState('');
 
   const rows = useMemo<DayBookRow[]>(() => {
     const out: DayBookRow[] = [];
+    const salesById = new Map(sales.map((s) => [s.id, s]));
 
     for (const cp of customerPayments) {
+      const linkedInv = cp.invoice_id ? salesById.get(cp.invoice_id) : null;
+      const invRef = linkedInv ? (linkedInv.invoice_no || linkedInv.id) : '';
+      const orderNote = linkedInv
+        ? `${cp.id} · Against ${invRef} (Order ₹${(Number(linkedInv.net_amount) || 0).toLocaleString('en-IN')})`
+        : '';
       out.push({
         id: `cp-${cp.id}`,
         date: String(cp.date || '').slice(0, 10),
         type: 'Customer Receipt',
         flow: 'inflow',
         party: cp.customer_name || 'Customer',
-        ref: cp.id,
+        ref: invRef || cp.id,
         mode: cp.mode || 'Cash / Bank',
         amount: Number(cp.amount) || 0,
-        notes: cp.notes,
+        notes: [orderNote, cp.notes].filter(Boolean).join(' · '),
       });
     }
     for (const inv of sales) {
-      out.push({
-        id: `inv-${inv.id}`,
-        date: String(inv.date || '').slice(0, 10),
-        type: 'Sales Invoice',
-        flow: 'sale',
-        party: inv.customer_name || 'Customer',
-        ref: inv.invoice_no || inv.id,
-        mode: inv.payment_mode || 'Credit',
-        amount: Number(inv.net_amount) || 0,
-        notes: `${inv.total_qty || 0} pcs · Paid ₹${inv.paid_amount || 0}`,
-      });
+      const linkedRcpts = customerPayments
+        .filter((cp) => cp.invoice_id === inv.id)
+        .reduce((s, cp) => s + (Number(cp.amount) || 0), 0);
+      const directPaid = Math.max(0, (Number(inv.paid_amount) || 0) - linkedRcpts);
+      if (directPaid > 0) {
+        const invRef = inv.invoice_no || inv.id;
+        out.push({
+          id: `inv-pay-${inv.id}`,
+          date: String(inv.date || '').slice(0, 10),
+          type: 'Sales Payment',
+          flow: 'inflow',
+          party: inv.customer_name || 'Customer',
+          ref: invRef,
+          mode: inv.payment_mode || 'Cash / Bank',
+          amount: directPaid,
+          notes: `Received against ${invRef} (Order ₹${(Number(inv.net_amount) || 0).toLocaleString('en-IN')} · ${inv.total_qty || 0} pcs)`,
+        });
+      }
     }
     for (const vp of vendorPayments) {
       out.push({
@@ -167,7 +180,7 @@ export default function DayBookView({
 
   const totalInflow = filtered.filter((r) => r.flow === 'inflow').reduce((s, r) => s + r.amount, 0);
   const totalOutflow = filtered.filter((r) => r.flow === 'outflow').reduce((s, r) => s + r.amount, 0);
-  const totalSales = filtered.filter((r) => r.flow === 'sale').reduce((s, r) => s + r.amount, 0);
+  const netCashFlow = totalInflow - totalOutflow;
   const totalPurchases = filtered.filter((r) => r.flow === 'purchase').reduce((s, r) => s + r.amount, 0);
 
   return (
@@ -207,8 +220,10 @@ export default function DayBookView({
           <div className="text-lg sm:text-2xl font-black text-rose-600 mt-1">₹{totalOutflow.toLocaleString('en-IN')}</div>
         </div>
         <div className="erp-card p-3.5 sm:p-4">
-          <div className="text-[10px] font-bold text-slate-500 uppercase">Sales Billed</div>
-          <div className="text-lg sm:text-2xl font-black text-indigo-600 mt-1">₹{totalSales.toLocaleString('en-IN')}</div>
+          <div className="text-[10px] font-bold text-slate-500 uppercase">Net Cash Flow</div>
+          <div className={`text-lg sm:text-2xl font-black mt-1 ${netCashFlow >= 0 ? 'text-indigo-600' : 'text-rose-600'}`}>
+            {netCashFlow >= 0 ? '+' : '-'}₹{Math.abs(netCashFlow).toLocaleString('en-IN')}
+          </div>
         </div>
         <div className="erp-card p-3.5 sm:p-4">
           <div className="text-[10px] font-bold text-slate-500 uppercase">Purchases Billed</div>
@@ -237,7 +252,6 @@ export default function DayBookView({
           <option value="all">All Entries ({rows.length})</option>
           <option value="inflow">Receipts (Inflow)</option>
           <option value="outflow">Payments (Outflow)</option>
-          <option value="sale">Sales Invoices</option>
           <option value="purchase">Purchase Bills</option>
           <option value="return">Fabric GR &amp; Sales Returns</option>
         </select>
@@ -274,11 +288,9 @@ export default function DayBookView({
                         ? 'bg-emerald-100 text-emerald-700'
                         : r.flow === 'outflow'
                           ? 'bg-rose-100 text-rose-700'
-                          : r.flow === 'sale'
-                            ? 'bg-indigo-100 text-indigo-700'
-                            : r.flow === 'return'
-                              ? 'bg-purple-100 text-purple-700'
-                              : 'bg-amber-100 text-amber-800'
+                          : r.flow === 'return'
+                            ? 'bg-purple-100 text-purple-700'
+                            : 'bg-amber-100 text-amber-800'
                     }`}>
                       {r.flow === 'inflow' && <ArrowDownLeft className="w-3 h-3" />}
                       {r.flow === 'outflow' && <ArrowUpRight className="w-3 h-3" />}
@@ -290,9 +302,9 @@ export default function DayBookView({
                   <td className="px-4 py-2.5 text-slate-600">{r.mode}</td>
                   <td className="px-4 py-2.5 text-slate-500">{r.notes || '—'}</td>
                   <td className={`px-4 py-2.5 text-right font-black whitespace-nowrap ${
-                    r.flow === 'inflow' || r.flow === 'sale' ? 'text-emerald-700' : 'text-rose-700'
+                    r.flow === 'inflow' ? 'text-emerald-700' : 'text-rose-700'
                   }`}>
-                    ₹{r.amount.toLocaleString('en-IN')}
+                    {r.flow === 'inflow' ? '+' : r.flow === 'outflow' ? '-' : ''}₹{r.amount.toLocaleString('en-IN')}
                   </td>
                 </tr>
               ))}
