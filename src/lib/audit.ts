@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
 import { getSessionUser } from '@/lib/session';
 
@@ -49,25 +50,32 @@ export async function logAudit(
     details?: string;
   }
 ): Promise<void> {
+  const actor = 'headers' in reqOrActor ? getActorFromReq(reqOrActor) : reqOrActor;
+  const run = async () => {
+    try {
+      const logs = await readStore<any[]>(AUDIT_KEY, AUDIT_FILE, []);
+      logs.unshift({
+        id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        actor_id: actor.id,
+        actor_name: actor.name,
+        actor_role: actor.role,
+        action: entry.action,
+        entity_type: entry.entity_type,
+        entity_id: String(entry.entity_id),
+        label: entry.label,
+        details: entry.details || '',
+      });
+      if (logs.length > 500) logs.length = 500;
+      await writeStore(AUDIT_KEY, AUDIT_FILE, logs);
+    } catch (err) {
+      console.error('logAudit error:', err);
+    }
+  };
   try {
-    const actor = 'headers' in reqOrActor ? getActorFromReq(reqOrActor) : reqOrActor;
-    const logs = await readStore<any[]>(AUDIT_KEY, AUDIT_FILE, []);
-    logs.unshift({
-      id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toISOString(),
-      actor_id: actor.id,
-      actor_name: actor.name,
-      actor_role: actor.role,
-      action: entry.action,
-      entity_type: entry.entity_type,
-      entity_id: String(entry.entity_id),
-      label: entry.label,
-      details: entry.details || '',
-    });
-    if (logs.length > 1000) logs.length = 1000;
-    await writeStore(AUDIT_KEY, AUDIT_FILE, logs);
-  } catch (err) {
-    console.error('logAudit error:', err);
+    after(run);
+  } catch {
+    await run();
   }
 }
 
