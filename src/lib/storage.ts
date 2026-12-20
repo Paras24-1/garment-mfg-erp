@@ -70,24 +70,8 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
       return rows[0].data as T;
     }
 
-    // Only seed if the row genuinely does not exist in Supabase (rows.length === 0),
-    // and use ignore-duplicates so we NEVER overwrite an existing row.
-    const seed = readLocalFile(fileName, defaultVal);
-    await fetch(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
-      method: 'POST',
-      headers: {
-        apikey: sb.key,
-        Authorization: `Bearer ${sb.key}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=ignore-duplicates',
-      },
-      body: JSON.stringify({
-        key,
-        data: seed,
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    return seed;
+    // Return local seed without blocking on a write round-trip
+    return readLocalFile(fileName, defaultVal);
   }
 
   // 2. Upstash Redis
@@ -112,6 +96,46 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
 
   // 3. Local JSON file fallback
   return readLocalFile(fileName, defaultVal);
+}
+
+export async function readStoresBatch(
+  specs: Array<{ key: string; fileName: string; defaultVal: any }>
+): Promise<Record<string, any>> {
+  const result: Record<string, any> = {};
+  const sb = getSupabaseConfig();
+  if (sb && specs.length > 0) {
+    const inList = specs.map((s) => `"${s.key}"`).join(',');
+    const res = await fetch(
+      `${sb.url}/rest/v1/erp_store?key=in.(${encodeURIComponent(inList)})&select=key,data`,
+      {
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase batch read failed (${res.status}): ${errText}`);
+    }
+    const rows = (await res.json()) as Array<{ key: string; data: any }>;
+    const map = new Map<string, any>();
+    for (const r of rows || []) {
+      if (r?.key && r.data !== undefined) map.set(r.key, r.data);
+    }
+    for (const s of specs) {
+      result[s.key] = map.has(s.key) ? map.get(s.key) : readLocalFile(s.fileName, s.defaultVal);
+    }
+    return result;
+  }
+
+  await Promise.all(
+    specs.map(async (s) => {
+      result[s.key] = await readStore(s.key, s.fileName, s.defaultVal);
+    })
+  );
+  return result;
 }
 
 const BACKUP_KEYS = new Set([

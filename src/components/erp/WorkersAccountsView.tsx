@@ -299,19 +299,13 @@ export default function WorkersAccountsView({
                 <label className="font-semibold block mb-1">Person / Unit Name *</label>
                 <input required value={wName} onChange={(e) => setWName(e.target.value)} placeholder="e.g. Ramesh Master" className="w-full px-3 py-2 rounded-xl border" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold block mb-1">Stage / Department *</label>
-                  <select value={wStage} onChange={(e) => setWStage(e.target.value as StageKey)} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
-                    {STAGE_DEFINITIONS.map((s) => (
-                      <option key={s.key} value={s.key}>{s.label} ({s.roleLabel})</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Default Rate (₹/pc)</label>
-                  <input type="number" step="any" value={wRate} onChange={(e) => setWRate(e.target.value)} placeholder="e.g. 25" className="w-full px-3 py-2 rounded-xl border font-bold" />
-                </div>
+              <div>
+                <label className="font-semibold block mb-1">Stage / Department *</label>
+                <select value={wStage} onChange={(e) => setWStage(e.target.value as StageKey)} className="w-full px-3 py-2 rounded-xl border bg-white font-bold">
+                  {STAGE_DEFINITIONS.map((s) => (
+                    <option key={s.key} value={s.key}>{s.label} ({s.roleLabel})</option>
+                  ))}
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <input value={wPhone} onChange={(e) => setWPhone(e.target.value)} placeholder="Phone" className="px-3 py-2 rounded-xl border" />

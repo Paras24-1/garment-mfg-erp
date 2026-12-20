@@ -1,44 +1,43 @@
 import { NextResponse } from 'next/server';
-import { readStore } from '@/lib/storage';
+import { readStoresBatch } from '@/lib/storage';
 import { requireAuth } from '@/lib/session';
 
 export async function GET(req: Request) {
   const auth = requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   try {
-    const [
-      vendors,
-      fabrics,
-      materials,
-      articles,
-      workers,
-      lots,
-      vendorPayments,
-      workerPayments,
-      customers,
-      sales,
-      customerPayments,
-      users,
-      warehouseEntries,
-      fabricGr,
-      salesReturns,
-    ] = await Promise.all([
-      readStore<any[]>('mfg:vendors', 'vendors.json', []),
-      readStore<any[]>('mfg:fabrics', 'fabrics.json', []),
-      readStore<any[]>('mfg:materials', 'materials.json', []),
-      readStore<any[]>('mfg:articles', 'articles.json', []),
-      readStore<any[]>('mfg:workers', 'workers.json', []),
-      readStore<any[]>('mfg:lots', 'lots.json', []),
-      readStore<any[]>('mfg:vendor_payments', 'vendor_payments.json', []),
-      readStore<any[]>('mfg:worker_payments', 'worker_payments.json', []),
-      readStore<any[]>('mfg:customers', 'customers.json', []),
-      readStore<any[]>('mfg:sales', 'sales.json', []),
-      readStore<any[]>('mfg:customer_payments', 'customer_payments.json', []),
-      readStore<any[]>('mfg:users', 'users.json', []),
-      readStore<any[]>('mfg:warehouse_entries', 'warehouse_entries.json', []),
-      readStore<any[]>('mfg:fabric_gr', 'fabric_gr.json', []),
-      readStore<any[]>('mfg:sales_returns', 'sales_returns.json', []),
+    const storeMap = await readStoresBatch([
+      { key: 'mfg:vendors', fileName: 'vendors.json', defaultVal: [] },
+      { key: 'mfg:fabrics', fileName: 'fabrics.json', defaultVal: [] },
+      { key: 'mfg:materials', fileName: 'materials.json', defaultVal: [] },
+      { key: 'mfg:articles', fileName: 'articles.json', defaultVal: [] },
+      { key: 'mfg:workers', fileName: 'workers.json', defaultVal: [] },
+      { key: 'mfg:lots', fileName: 'lots.json', defaultVal: [] },
+      { key: 'mfg:vendor_payments', fileName: 'vendor_payments.json', defaultVal: [] },
+      { key: 'mfg:worker_payments', fileName: 'worker_payments.json', defaultVal: [] },
+      { key: 'mfg:customers', fileName: 'customers.json', defaultVal: [] },
+      { key: 'mfg:sales', fileName: 'sales.json', defaultVal: [] },
+      { key: 'mfg:customer_payments', fileName: 'customer_payments.json', defaultVal: [] },
+      { key: 'mfg:users', fileName: 'users.json', defaultVal: [] },
+      { key: 'mfg:warehouse_entries', fileName: 'warehouse_entries.json', defaultVal: [] },
+      { key: 'mfg:fabric_gr', fileName: 'fabric_gr.json', defaultVal: [] },
+      { key: 'mfg:sales_returns', fileName: 'sales_returns.json', defaultVal: [] },
     ]);
+    const vendors: any[] = storeMap['mfg:vendors'] || [];
+    const fabrics: any[] = storeMap['mfg:fabrics'] || [];
+    const materials: any[] = storeMap['mfg:materials'] || [];
+    const articles: any[] = storeMap['mfg:articles'] || [];
+    const workers: any[] = storeMap['mfg:workers'] || [];
+    const lots: any[] = storeMap['mfg:lots'] || [];
+    const vendorPayments: any[] = storeMap['mfg:vendor_payments'] || [];
+    const workerPayments: any[] = storeMap['mfg:worker_payments'] || [];
+    const customers: any[] = storeMap['mfg:customers'] || [];
+    const sales: any[] = storeMap['mfg:sales'] || [];
+    const customerPayments: any[] = storeMap['mfg:customer_payments'] || [];
+    const users: any[] = storeMap['mfg:users'] || [];
+    const warehouseEntries: any[] = storeMap['mfg:warehouse_entries'] || [];
+    const fabricGr: any[] = storeMap['mfg:fabric_gr'] || [];
+    const salesReturns: any[] = storeMap['mfg:sales_returns'] || [];
 
     const fabConsumedMap = new Map<string, number>();
     const matConsumedMap = new Map<string, number>();
