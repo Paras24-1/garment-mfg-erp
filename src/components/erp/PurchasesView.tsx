@@ -792,33 +792,6 @@ export default function PurchasesView({
               </tbody>
             </table>
           </div>
-          {fabricGr.length > 0 && (
-            <div className="border-t bg-amber-50/40 p-4 space-y-2">
-              <div className="text-xs font-black text-amber-900">Fabric Goods Return (GR) History ({fabricGr.length})</div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <tbody className="divide-y divide-amber-200/60">
-                    {fabricGr.map((g) => (
-                      <tr key={g.id}>
-                        <td className="py-2 pr-3 font-mono font-bold text-amber-800">{g.id}</td>
-                        <td className="py-2 pr-3 text-slate-500">{g.date}</td>
-                        <td className="py-2 pr-3 font-bold">{g.fabric_name} → {g.vendor_name}</td>
-                        <td className="py-2 pr-3 font-black text-rose-600">-{g.qty} {g.unit}</td>
-                        <td className="py-2 pr-3 text-right font-bold">₹{Number(g.amount).toLocaleString('en-IN')}</td>
-                        <td className="py-2 text-right">
-                          {canDelete && (
-                            <button onClick={() => handleDelete('fabric_gr' as any, g.id, g.id)} className="p-1 text-rose-600">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
