@@ -14,6 +14,53 @@ type NativeBarcodeDetectorCtor = {
 
 const NATIVE_FORMATS = ['code_128', 'ean_13', 'ean_8', 'qr_code', 'upc_a', 'upc_e', 'code_39', 'itf'];
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function unlockScanAudio() {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => undefined);
+  }
+}
+
+function playScanBeep() {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => undefined);
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1850, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.28, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  } catch {
+    // ignore unsupported audio
+  }
+}
+
 export default function BarcodeScannerModal({
   isOpen,
   onDetected,
@@ -63,6 +110,7 @@ export default function BarcodeScannerModal({
       active = false;
       if (timer) clearTimeout(timer);
       stop();
+      playScanBeep();
       try {
         navigator.vibrate?.(60);
       } catch {
@@ -75,6 +123,7 @@ export default function BarcodeScannerModal({
     const start = async () => {
       setError('');
       setStatus('starting');
+      unlockScanAudio();
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setStatus('error');
@@ -270,7 +319,11 @@ export default function BarcodeScannerModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm"
+      onPointerDown={unlockScanAudio}
+      onTouchStart={unlockScanAudio}
+    >
       <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 overflow-hidden shadow-2xl text-white">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold">
