@@ -17,11 +17,11 @@ export interface SessionUser {
 }
 
 function getSecret(): string {
-  return (
+  const raw =
     process.env.ERP_SESSION_SECRET ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    'garment-mfg-erp-hmac-secret-2026-v1'
-  );
+    'garment-mfg-erp-hmac-secret-2026-v1';
+  return crypto.createHash('sha256').update(`erp-session-key:${raw}`).digest('hex');
 }
 
 function sign(payloadB64: string): string {
@@ -80,7 +80,7 @@ export function attachSessionCookie(res: NextResponse, user: Omit<SessionUser, '
   const token = createSessionToken(user);
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
     maxAge: SESSION_TTL_SECONDS,
@@ -90,7 +90,7 @@ export function attachSessionCookie(res: NextResponse, user: Omit<SessionUser, '
 export function clearSessionCookie(res: NextResponse) {
   res.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
     maxAge: 0,

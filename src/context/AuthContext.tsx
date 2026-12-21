@@ -16,6 +16,7 @@ export interface AuthUser {
 
 interface AuthContextType {
   isAuthenticated: boolean;
+  isCheckingAuth: boolean;
   user: AuthUser | null;
   role: 'owner' | 'manager' | 'staff' | null;
   canEdit: boolean;
@@ -31,24 +32,16 @@ const STORAGE_KEY = 'garment_mfg_erp_session';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.name && parsed?.role) {
-          setUser(parsed);
-        }
-      }
-    } catch {
-      // ignore
-    }
+    let active = true;
 
-    // Verify & refresh server-side signed session cookie
+    // Clear any legacy client-only cache if server rejects session; NEVER trust localStorage to grant access.
     fetch('/api/erp/auth', { cache: 'no-store' })
       .then(async (res) => {
-        if (res.status === 401) {
+        if (!active) return;
+        if (!res.ok) {
           setUser(null);
           try {
             localStorage.removeItem(STORAGE_KEY);
@@ -61,11 +54,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
           } catch {}
+        } else {
+          setUser(null);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {}
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setIsCheckingAuth(false);
+      });
 
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') {
+      return () => {
+        active = false;
+      };
+    }
     const origFetch = window.fetch.bind(window);
     let activeMutations = 0;
     const emitSaving = () => {
@@ -75,41 +83,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      const isMutation = urlStr.startsWith('/api/erp/') && !urlStr.startsWith('/api/erp/ai') && method !== 'GET';
-
-      let reqInit = init;
-      if (urlStr.startsWith('/api/erp/')) {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed?.name) {
-              const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
-              if (!headers.has('x-erp-user')) {
-                headers.set(
-                  'x-erp-user',
-                  encodeURIComponent(JSON.stringify({ id: parsed.id || '', name: parsed.name, role: parsed.role }))
-                );
-              }
-              reqInit = { ...init, headers };
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
+      const isErpApi = urlStr.startsWith('/api/erp/');
+      const isAuthApi = urlStr.startsWith('/api/erp/auth');
+      const isMutation = isErpApi && !urlStr.startsWith('/api/erp/ai') && method !== 'GET';
 
       if (!isMutation) {
-        return origFetch(input, reqInit);
+        const res = await origFetch(input, init);
+        if (isErpApi && !isAuthApi && res.status === 401 && active) {
+          setUser(null);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {}
+        }
+        return res;
       }
 
       activeMutations += 1;
       emitSaving();
-      const shouldAbort = !reqInit?.signal;
+      const shouldAbort = !init?.signal;
       const controller = shouldAbort ? new AbortController() : null;
       const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
       try {
-        return await origFetch(input, controller ? { ...reqInit, signal: controller.signal } : reqInit);
+        const res = await origFetch(input, controller ? { ...init, signal: controller.signal } : init);
+        if (!isAuthApi && res.status === 401 && active) {
+          setUser(null);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {}
+        }
+        return res;
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
         activeMutations = Math.max(0, activeMutations - 1);
@@ -117,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
     return () => {
+      active = false;
       window.fetch = origFetch;
     };
   }, []);
@@ -174,6 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         isAuthenticated: !!user,
+        isCheckingAuth,
         user,
         role,
         canEdit: role === 'owner' ? true : Boolean(user?.canEdit),

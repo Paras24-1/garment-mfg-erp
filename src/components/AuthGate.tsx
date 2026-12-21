@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Factory, KeyRound, Mail, Eye, EyeOff, AlertTriangle, ShieldCheck, Layers, QrCode, TrendingUp } from 'lucide-react';
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, loginWithPin, loginWithCredentials } = useAuth();
+  const { isAuthenticated, isCheckingAuth, loginWithPin, loginWithCredentials } = useAuth();
   const [mode, setMode] = useState<'pin' | 'email'>('pin');
   const [pin, setPin] = useState('');
   const [email, setEmail] = useState('');
@@ -13,6 +13,29 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  if (isCheckingAuth) {
+    return (
+      <div
+        className="min-h-screen text-white flex items-center justify-center p-4"
+        style={{
+          background:
+            'radial-gradient(circle at 15% 20%, rgba(99,102,241,0.28) 0%, transparent 45%), radial-gradient(circle at 85% 80%, rgba(16,185,129,0.2) 0%, transparent 45%), #050814',
+        }}
+      >
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div
+            className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse"
+            style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+          >
+            <ShieldCheck className="w-7 h-7 text-white" />
+          </div>
+          <div className="text-sm font-bold text-white">Verifying secure session…</div>
+          <div className="text-xs text-slate-400">Protected ERP Portal</div>
+        </div>
+      </div>
+    );
+  }
 
   if (isAuthenticated) return <>{children}</>;
 
