@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore, listSupabaseBackupKeys } from '@/lib/storage';
 import { requireAuth } from '@/lib/session';
-import { logAudit } from '@/lib/audit';
+import { logAudit, AUDIT_KEY, AUDIT_FILE, TRASH_KEY, TRASH_FILE } from '@/lib/audit';
 
 const CORE_STORES = [
   { field: 'vendors', key: 'mfg:vendors', file: 'vendors.json', def: [] },
@@ -82,6 +82,26 @@ export async function POST(req: Request) {
       }
       await logAudit(req, { action: 'RESTORE', entity_type: 'backup', entity_id: 'json-upload', label: 'JSON Backup Restore', details: 'Restored from uploaded JSON file' });
       return NextResponse.json({ success: true });
+    }
+
+    if (body.action === 'reset_all_data') {
+      if (String(body.confirm || '').trim().toUpperCase() !== 'RESET') {
+        return NextResponse.json({ success: false, error: 'Please type RESET to confirm clearing all data.' }, { status: 400 });
+      }
+      const storesToClear = CORE_STORES.filter((s) => s.key !== 'mfg:users');
+      await Promise.all([
+        ...storesToClear.map((s) => writeStore(s.key, s.file, [])),
+        writeStore(AUDIT_KEY, AUDIT_FILE, []),
+        writeStore(TRASH_KEY, TRASH_FILE, []),
+      ]);
+      await logAudit(req, {
+        action: 'PERMANENT_DELETE',
+        entity_type: 'system',
+        entity_id: 'factory-reset',
+        label: 'Factory Data Reset',
+        details: 'Cleared all ERP test data (user accounts preserved)',
+      });
+      return NextResponse.json({ success: true, cleared: storesToClear.length + 2 });
     }
 
     return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
