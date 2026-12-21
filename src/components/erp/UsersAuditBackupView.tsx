@@ -36,8 +36,6 @@ export default function UsersAuditBackupView({
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditFilter, setAuditFilter] = useState('ALL');
-  const [resetConfirm, setResetConfirm] = useState('');
-  const [resetting, setResetting] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -580,53 +578,6 @@ export default function UsersAuditBackupView({
             </table>
             </div>
           )}
-
-          <div className="pt-4 border-t border-rose-200/70">
-            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-black text-rose-900">Reset All Test Data (Make Dashboard Brand New)</div>
-                <div className="text-[11px] text-rose-700 mt-0.5">
-                  Clears all Vendors, Fabrics, Raw Materials, Articles, Lots, Workers, Sales, Customers, Day Book, Trash &amp; Logs. Keeps your User logins and all features intact.
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <input
-                  value={resetConfirm}
-                  onChange={(e) => setResetConfirm(e.target.value)}
-                  placeholder="Type RESET"
-                  className="px-3 py-2 rounded-xl border border-rose-300 bg-white text-xs font-mono uppercase w-28 outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={resetting || resetConfirm.trim().toUpperCase() !== 'RESET'}
-                  onClick={async () => {
-                    if (!window.confirm('Clear ALL ERP data and make the dashboard brand new? User accounts will be kept.')) return;
-                    setResetting(true);
-                    try {
-                      const res = await fetch('/api/erp/backup', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ action: 'reset_all_data', confirm: 'RESET' }),
-                      });
-                      const json = await res.json();
-                      if (json.success) {
-                        setResetConfirm('');
-                        onToast('All test data cleared! Dashboard is now brand new.');
-                        await Promise.all([loadAudit(), onRefresh()]);
-                      } else {
-                        onToast(json.error || 'Reset failed');
-                      }
-                    } finally {
-                      setResetting(false);
-                    }
-                  }}
-                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap"
-                >
-                  {resetting ? 'Clearing…' : 'Clear All Data'}
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 
