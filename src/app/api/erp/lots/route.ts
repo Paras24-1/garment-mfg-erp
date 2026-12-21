@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { readStore, writeStore } from '@/lib/storage';
+import { readStore, readStoresBatch, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
 import { requireAuth } from '@/lib/session';
 import { STAGE_DEFINITIONS, StageKey, LotStageEntry } from '@/types/erp';
@@ -62,13 +62,18 @@ export async function POST(req: Request) {
     const action = body.action;
 
     if (action === 'issue_lot') {
-      const [lots, articles, fabrics, materials, workers] = await Promise.all([
-        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
-        readStore<any[]>('mfg:articles', 'articles.json', []),
-        readStore<any[]>('mfg:fabrics', 'fabrics.json', []),
-        readStore<any[]>('mfg:materials', 'materials.json', []),
-        readStore<any[]>('mfg:workers', 'workers.json', []),
+      const storeMap = await readStoresBatch([
+        { key: LOTS_KEY, fileName: LOTS_FILE, defaultVal: [] },
+        { key: 'mfg:articles', fileName: 'articles.json', defaultVal: [] },
+        { key: 'mfg:fabrics', fileName: 'fabrics.json', defaultVal: [] },
+        { key: 'mfg:materials', fileName: 'materials.json', defaultVal: [] },
+        { key: 'mfg:workers', fileName: 'workers.json', defaultVal: [] },
       ]);
+      const lots: any[] = storeMap[LOTS_KEY] || [];
+      const articles: any[] = storeMap['mfg:articles'] || [];
+      const fabrics: any[] = storeMap['mfg:fabrics'] || [];
+      const materials: any[] = storeMap['mfg:materials'] || [];
+      const workers: any[] = storeMap['mfg:workers'] || [];
 
       const article = articles.find((a) => a.id === body.article_id);
       if (!article) return NextResponse.json({ success: false, error: 'Please select an Article' }, { status: 400 });
@@ -216,10 +221,12 @@ export async function POST(req: Request) {
     }
 
     if (action === 'update_stage') {
-      const [lots, workers] = await Promise.all([
-        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
-        readStore<any[]>('mfg:workers', 'workers.json', []),
+      const storeMap = await readStoresBatch([
+        { key: LOTS_KEY, fileName: LOTS_FILE, defaultVal: [] },
+        { key: 'mfg:workers', fileName: 'workers.json', defaultVal: [] },
       ]);
+      const lots: any[] = storeMap[LOTS_KEY] || [];
+      const workers: any[] = storeMap['mfg:workers'] || [];
       const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
       if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
 
@@ -577,10 +584,12 @@ export async function POST(req: Request) {
     }
 
     if (action === 'add_lot_material') {
-      const [lots, materials] = await Promise.all([
-        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
-        readStore<any[]>('mfg:materials', 'materials.json', []),
+      const storeMap = await readStoresBatch([
+        { key: LOTS_KEY, fileName: LOTS_FILE, defaultVal: [] },
+        { key: 'mfg:materials', fileName: 'materials.json', defaultVal: [] },
       ]);
+      const lots: any[] = storeMap[LOTS_KEY] || [];
+      const materials: any[] = storeMap['mfg:materials'] || [];
       const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
       if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
 
@@ -633,10 +642,12 @@ export async function POST(req: Request) {
     }
 
     if (action === 'set_lot_materials') {
-      const [lots, materials] = await Promise.all([
-        readStore<any[]>(LOTS_KEY, LOTS_FILE, []),
-        readStore<any[]>('mfg:materials', 'materials.json', []),
+      const storeMap = await readStoresBatch([
+        { key: LOTS_KEY, fileName: LOTS_FILE, defaultVal: [] },
+        { key: 'mfg:materials', fileName: 'materials.json', defaultVal: [] },
       ]);
+      const lots: any[] = storeMap[LOTS_KEY] || [];
+      const materials: any[] = storeMap['mfg:materials'] || [];
       const idx = lots.findIndex((l) => Number(l.lot_no) === Number(body.lot_no));
       if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
 

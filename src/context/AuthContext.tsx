@@ -105,9 +105,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       activeMutations += 1;
       emitSaving();
+      const shouldAbort = !reqInit?.signal;
+      const controller = shouldAbort ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
       try {
-        return await origFetch(input, reqInit);
+        return await origFetch(input, controller ? { ...reqInit, signal: controller.signal } : reqInit);
       } finally {
+        if (timeoutId) clearTimeout(timeoutId);
         activeMutations = Math.max(0, activeMutations - 1);
         emitSaving();
       }

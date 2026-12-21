@@ -41,6 +41,7 @@ export default function ProductionLotsView({
   workers,
   canDelete,
   onRefresh,
+  onLotUpdated,
   onToast,
 }: {
   lots: ProductionLot[];
@@ -50,6 +51,7 @@ export default function ProductionLotsView({
   workers: Worker[];
   canDelete: boolean;
   onRefresh: () => Promise<void>;
+  onLotUpdated?: (lot: ProductionLot) => void;
   onToast: (msg: string) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
@@ -266,7 +268,8 @@ export default function ProductionLotsView({
   };
 
   const handleStageSubmit = async (mode: 'assign' | 'complete' | 'skip') => {
-    if (!stageTarget) return;
+    if (!stageTarget || saving) return;
+    setSaving(true);
     const isMulti = mode !== 'skip' && stWorkers.length > 0;
     const stIdx = stageTarget.lot.stages.findIndex((x) => x.stage === stageTarget.stage.stage);
     let stageMaxQty = Number(stageTarget.lot.issued_qty) || 0;
@@ -276,47 +279,57 @@ export default function ProductionLotsView({
         break;
       }
     }
-    const res = await fetch('/api/erp/lots', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'update_stage',
-        lot_no: stageTarget.lot.lot_no,
-        stage: stageTarget.stage.stage,
-        mode,
-        ...(isMulti
-          ? {
-              workers: stWorkers.map((r) => ({
-                worker_id: r.worker_id,
-                input_qty: Number(r.output_qty) || 0,
-                output_qty: Number(r.output_qty) || 0,
+    try {
+      const res = await fetch('/api/erp/lots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_stage',
+          lot_no: stageTarget.lot.lot_no,
+          stage: stageTarget.stage.stage,
+          mode,
+          ...(isMulti
+            ? {
+                workers: stWorkers.map((r) => ({
+                  worker_id: r.worker_id,
+                  input_qty: Number(r.output_qty) || 0,
+                  output_qty: Number(r.output_qty) || 0,
+                  rejection_qty: 0,
+                  rate_per_pc: Number(r.rate_per_pc) || 0,
+                })),
+              }
+            : {
+                worker_id: stWorkerId,
+                rate_per_pc: Number(stRate) || 0,
+                input_qty: stageMaxQty,
+                output_qty: Number(stOutputQty) || 0,
                 rejection_qty: 0,
-                rate_per_pc: Number(r.rate_per_pc) || 0,
-              })),
-            }
-          : {
-              worker_id: stWorkerId,
-              rate_per_pc: Number(stRate) || 0,
-              input_qty: stageMaxQty,
-              output_qty: Number(stOutputQty) || 0,
-              rejection_qty: 0,
-            }),
-        notes: stNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      onToast(
-        mode === 'skip'
-          ? `Skipped ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
-          : mode === 'assign'
-            ? `Assigned ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
-            : `Completed ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
-      );
-      setStageTarget(null);
-      await onRefresh();
-    } else {
-      onToast(json.error || 'Stage update failed');
+              }),
+          notes: stNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        onToast(
+          mode === 'skip'
+            ? `Skipped ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
+            : mode === 'assign'
+              ? `Assigned ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
+              : `Completed ${stageTarget.stage.label} on Lot #${stageTarget.lot.lot_no}`
+        );
+        if (json.lot && onLotUpdated) {
+          onLotUpdated(json.lot);
+        }
+        setStageTarget(null);
+        // Sync derived balances/metrics in the background without blocking the modal
+        void onRefresh();
+      } else {
+        onToast(json.error || 'Stage update failed');
+      }
+    } catch (err: any) {
+      onToast(err?.name === 'AbortError' ? 'Save timed out. Please check internet and try again.' : 'Network error while saving stage');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1232,27 +1245,28 @@ export default function ProductionLotsView({
                   {stage.optional && (
                     <button
                       type="button"
+                      disabled={saving}
                       onClick={() => handleStageSubmit('skip')}
-                      className="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 flex items-center gap-1"
+                      className="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 flex items-center gap-1 disabled:opacity-40"
                     >
                       <SkipForward className="w-3.5 h-3.5" /> Skip Stage
                     </button>
                   )}
                   <button
                     type="button"
-                    disabled={exceedsLimit || missingWorker}
+                    disabled={saving || exceedsLimit || missingWorker}
                     onClick={() => handleStageSubmit('assign')}
                     className="flex-1 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 font-bold disabled:opacity-40"
                   >
-                    Assign Only
+                    {saving ? 'Saving...' : 'Assign Only'}
                   </button>
                   <button
                     type="button"
-                    disabled={exceedsLimit || missingWorker}
+                    disabled={saving || exceedsLimit || missingWorker}
                     onClick={() => handleStageSubmit('complete')}
                     className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-40"
                   >
-                    Complete Stage
+                    {saving ? 'Saving...' : 'Complete Stage'}
                   </button>
                 </div>
               </div>

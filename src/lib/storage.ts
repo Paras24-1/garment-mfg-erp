@@ -3,6 +3,15 @@ import path from 'path';
 
 const prodDir = path.join(process.cwd(), 'src/data/erp');
 const tmpDir = '/tmp/garment-mfg-erp-data';
+const STORE_FETCH_TIMEOUT_MS = 15000;
+const dailyBackupSet = new Set<string>();
+
+function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = STORE_FETCH_TIMEOUT_MS) {
+  const signal = init.signal ?? (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined);
+  return fetch(url, { ...init, signal });
+}
 
 function getSupabaseConfig() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -51,7 +60,7 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
   // 1. Supabase PostgreSQL (REST API)
   const sb = getSupabaseConfig();
   if (sb) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${sb.url}/rest/v1/erp_store?key=eq.${encodeURIComponent(key)}&select=data`,
       {
         headers: {
@@ -77,7 +86,7 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
   // 2. Upstash Redis
   const redis = getRedisConfig();
   if (redis) {
-    const res = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, {
+    const res = await fetchWithTimeout(`${redis.url}/get/${encodeURIComponent(key)}`, {
       headers: { Authorization: `Bearer ${redis.token}` },
       cache: 'no-store',
     });
@@ -105,7 +114,7 @@ export async function readStoresBatch(
   const sb = getSupabaseConfig();
   if (sb && specs.length > 0) {
     const inList = specs.map((s) => `"${s.key}"`).join(',');
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${sb.url}/rest/v1/erp_store?key=in.(${encodeURIComponent(inList)})&select=key,data`,
       {
         headers: {
@@ -165,7 +174,7 @@ export async function writeStore<T>(key: string, fileName: string, data: T): Pro
   // 1. Supabase PostgreSQL (REST API upsert)
   const sb = getSupabaseConfig();
   if (sb) {
-    const res = await fetch(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
+    const res = await fetchWithTimeout(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
       method: 'POST',
       headers: {
         apikey: sb.key,
@@ -184,24 +193,29 @@ export async function writeStore<T>(key: string, fileName: string, data: T): Pro
       throw new Error(`Supabase write failed for ${key}: ${errText}`);
     }
 
-    // Automatic daily rolling backup on Free Tier (never overwrites with empty data)
+    // Automatic daily rolling backup on Free Tier (throttled to once per day per warm instance)
     if (BACKUP_KEYS.has(key) && isNonEmptyData(data)) {
       const today = new Date().toISOString().slice(0, 10);
       const backupKey = `backup:${today}:${key}`;
-      fetch(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
-        method: 'POST',
-        headers: {
-          apikey: sb.key,
-          Authorization: `Bearer ${sb.key}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates',
-        },
-        body: JSON.stringify({
-          key: backupKey,
-          data,
-          updated_at: new Date().toISOString(),
-        }),
-      }).catch(() => undefined);
+      if (!dailyBackupSet.has(backupKey)) {
+        dailyBackupSet.add(backupKey);
+        fetchWithTimeout(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
+          method: 'POST',
+          headers: {
+            apikey: sb.key,
+            Authorization: `Bearer ${sb.key}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates',
+          },
+          body: JSON.stringify({
+            key: backupKey,
+            data,
+            updated_at: new Date().toISOString(),
+          }),
+        }).catch(() => {
+          dailyBackupSet.delete(backupKey);
+        });
+      }
     }
     return;
   }

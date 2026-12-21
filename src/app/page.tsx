@@ -415,6 +415,14 @@ function ErpShell() {
                   workers={data.workers}
                   canDelete={canDelete}
                   onRefresh={fetchData}
+                  onLotUpdated={(updatedLot) => {
+                    setData((prev: any) => ({
+                      ...prev,
+                      lots: (prev.lots || []).map((l: any) =>
+                        Number(l.lot_no) === Number(updatedLot.lot_no) ? updatedLot : l
+                      ),
+                    }));
+                  }}
                   onToast={showToast}
                 />
               )}
