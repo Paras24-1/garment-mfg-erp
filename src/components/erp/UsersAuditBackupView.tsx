@@ -20,19 +20,27 @@ const ALL_TABS = [
 
 export default function UsersAuditBackupView({
   users,
+  initialSubTab = 'users',
   onRefresh,
   onToast,
 }: {
   users: any[];
+  initialSubTab?: 'users' | 'audit' | 'trash' | 'backup';
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<'users' | 'audit' | 'trash' | 'backup'>('users');
+  const [subTab, setSubTab] = useState<'users' | 'audit' | 'trash' | 'backup'>(initialSubTab);
   const [logs, setLogs] = useState<any[]>([]);
   const [trash, setTrash] = useState<any[]>([]);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditFilter, setAuditFilter] = useState('ALL');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   // Add User Modal
   const [showAdd, setShowAdd] = useState(false);
@@ -137,6 +145,10 @@ export default function UsersAuditBackupView({
   };
 
   useEffect(() => {
+    loadAudit();
+  }, []);
+
+  useEffect(() => {
     if (subTab === 'audit' || subTab === 'trash') loadAudit();
     if (subTab === 'backup') loadBackups();
   }, [subTab]);
@@ -181,6 +193,22 @@ export default function UsersAuditBackupView({
       await Promise.all([loadAudit(), onRefresh()]);
     } else {
       onToast(json.error || 'Restore failed');
+    }
+  };
+
+  const handlePermanentDelete = async (trashId: string, label: string) => {
+    if (!window.confirm(`Permanently delete "${label}"? This cannot be undone.`)) return;
+    const res = await fetch('/api/erp/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'permanent_delete', trash_id: trashId }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      onToast(`Permanently deleted ${label}`);
+      await loadAudit();
+    } else {
+      onToast(json.error || 'Delete failed');
     }
   };
 
@@ -353,44 +381,95 @@ export default function UsersAuditBackupView({
         </div>
       )}
 
-      {subTab === 'audit' && (
+      {subTab === 'audit' && (() => {
+        const q = auditSearch.trim().toLowerCase();
+        const filteredLogs = logs.filter((l) => {
+          if (auditFilter !== 'ALL' && l.action !== auditFilter) return false;
+          if (!q) return true;
+          return `${l.actor_name || ''} ${l.action || ''} ${l.label || ''} ${l.details || ''} ${l.entity_type || ''}`
+            .toLowerCase()
+            .includes(q);
+        });
+        const badgeCls = (action: string) => {
+          if (action === 'DELETE') return 'bg-rose-100 text-rose-700';
+          if (action === 'PERMANENT_DELETE') return 'bg-red-600 text-white';
+          if (action === 'RESTORE') return 'bg-emerald-100 text-emerald-700';
+          if (action === 'CREATE') return 'bg-blue-100 text-blue-700';
+          if (action === 'PAYMENT' || action === 'SALE') return 'bg-amber-100 text-amber-800';
+          return 'bg-indigo-50 text-indigo-700';
+        };
+        return (
+          <div className="rounded-2xl border bg-white overflow-hidden">
+            <div className="px-4 py-3 border-b bg-slate-50 space-y-2.5">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <span className="text-xs font-bold">User Activity Audit Log ({filteredLogs.length})</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                    placeholder="Search user, item, details…"
+                    className="px-3 py-1.5 rounded-lg border bg-white text-xs outline-none w-48"
+                  />
+                  <button onClick={loadAudit} className="text-xs font-semibold text-indigo-600 flex items-center gap-1">
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} /> Refresh
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['ALL', 'DELETE', 'RESTORE', 'PERMANENT_DELETE', 'CREATE', 'EDIT', 'STAGE', 'PAYMENT', 'SALE'].map((act) => (
+                  <button
+                    key={act}
+                    type="button"
+                    onClick={() => setAuditFilter(act)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
+                      auditFilter === act ? 'bg-slate-900 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {act.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                    <th className="px-4 py-2.5 text-left">Time</th>
+                    <th className="px-4 py-2.5 text-left">User</th>
+                    <th className="px-4 py-2.5 text-left">Action</th>
+                    <th className="px-4 py-2.5 text-left">Item</th>
+                    <th className="px-4 py-2.5 text-left">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredLogs.slice(0, 200).map((l) => (
+                    <tr key={l.id}>
+                      <td className="px-4 py-2 text-slate-500 whitespace-nowrap">{new Date(l.timestamp).toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-2 font-bold text-slate-900">{l.actor_name}</td>
+                      <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badgeCls(l.action)}`}>{l.action}</span></td>
+                      <td className="px-4 py-2 font-bold">{l.label}</td>
+                      <td className="px-4 py-2 text-slate-600">{l.details}</td>
+                    </tr>
+                  ))}
+                  {filteredLogs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-400">No matching activity logged yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {subTab === 'trash' && (
         <div className="rounded-2xl border bg-white overflow-hidden">
-          <div className="px-4 py-3 border-b bg-slate-50 flex justify-between items-center">
-            <span className="text-xs font-bold">User Activity Audit Log</span>
+          <div className="px-4 py-3 border-b bg-slate-50 flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <span className="text-xs font-bold">Trash Can — Soft Deleted Records ({trash.length})</span>
+              <span className="block text-[11px] text-slate-500">Everything deleted across the ERP lands here first so you can restore it anytime.</span>
+            </div>
             <button onClick={loadAudit} className="text-xs font-semibold text-indigo-600 flex items-center gap-1">
               <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                  <th className="px-4 py-2.5 text-left">Time</th>
-                  <th className="px-4 py-2.5 text-left">User</th>
-                  <th className="px-4 py-2.5 text-left">Action</th>
-                  <th className="px-4 py-2.5 text-left">Item</th>
-                  <th className="px-4 py-2.5 text-left">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.slice(0, 150).map((l) => (
-                  <tr key={l.id}>
-                    <td className="px-4 py-2 text-slate-500 whitespace-nowrap">{new Date(l.timestamp).toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-2 font-bold text-slate-900">{l.actor_name}</td>
-                    <td className="px-4 py-2"><span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px]">{l.action}</span></td>
-                    <td className="px-4 py-2 font-bold">{l.label}</td>
-                    <td className="px-4 py-2 text-slate-600">{l.details}</td>
-                  </tr>
-                ))}
-                {logs.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-slate-400">No activity logged yet.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {subTab === 'trash' && (
-        <div className="rounded-2xl border bg-white overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
             <thead>
@@ -399,19 +478,22 @@ export default function UsersAuditBackupView({
                 <th className="px-4 py-3 text-left">Deleted By</th>
                 <th className="px-4 py-3 text-left">Type</th>
                 <th className="px-4 py-3 text-left">Item</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {trash.map((t) => (
                 <tr key={t.trash_id}>
-                  <td className="px-4 py-3 text-slate-500">{new Date(t.deleted_at).toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{new Date(t.deleted_at).toLocaleString('en-IN')}</td>
                   <td className="px-4 py-3 font-bold">{t.deleted_by_name}</td>
                   <td className="px-4 py-3 uppercase text-[10px] font-bold">{t.entity_type}</td>
                   <td className="px-4 py-3 font-bold">{t.label}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => handleRestoreTrash(t.trash_id, t.label)} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold">
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                    <button onClick={() => handleRestoreTrash(t.trash_id, t.label)} className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
                       Restore
+                    </button>
+                    <button onClick={() => handlePermanentDelete(t.trash_id, t.label)} className="px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">
+                      Delete Forever
                     </button>
                   </td>
                 </tr>

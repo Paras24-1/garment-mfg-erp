@@ -42,6 +42,8 @@ import {
   BarChart3,
   AlertTriangle,
   Loader2,
+  Trash2,
+  Activity,
 } from 'lucide-react';
 import { Customer } from '@/types/erp';
 
@@ -58,7 +60,9 @@ const NAV = [
   { id: 'customers', label: 'Customer Accounts', icon: UserCheck, group: 'Sales & Accounts' },
   { id: 'daybook', label: 'Day Book', icon: BookOpen, group: 'Sales & Accounts' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'Sales & Accounts' },
-  { id: 'users', label: 'Users, Audit & Backup', icon: ShieldCheck, group: 'Control & Security', ownerOnly: true },
+  { id: 'users', label: 'Users & Backup', icon: ShieldCheck, group: 'Control & Security', ownerOnly: true },
+  { id: 'audit', label: 'Activity Log', icon: Activity, group: 'Control & Security', ownerOnly: true },
+  { id: 'trash', label: 'Trash Can', icon: Trash2, group: 'Control & Security', ownerOnly: true },
 ];
 
 function ErpShell() {
@@ -501,9 +505,10 @@ function ErpShell() {
                   activeMode={activeTab === 'invoices' ? 'invoices' : activeTab === 'customers' ? 'customers' : 'pos'}
                 />
               )}
-              {activeTab === 'users' && role === 'owner' && (
+              {(activeTab === 'users' || activeTab === 'audit' || activeTab === 'trash') && role === 'owner' && (
                 <UsersAuditBackupView
                   users={data.users}
+                  initialSubTab={activeTab === 'audit' ? 'audit' : activeTab === 'trash' ? 'trash' : 'users'}
                   onRefresh={fetchData}
                   onToast={showToast}
                 />
