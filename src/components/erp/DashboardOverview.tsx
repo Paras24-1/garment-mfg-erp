@@ -79,7 +79,8 @@ export default function DashboardOverview({
 
   const wipByArticle = new Map<string, number>();
   for (const lot of activeLots) {
-    wipByArticle.set(lot.article_id, (wipByArticle.get(lot.article_id) || 0) + (Number(lot.issued_qty) || 0));
+    const key = String(lot.art_no || lot.article_code || lot.lot_code || lot.id).trim().toUpperCase();
+    wipByArticle.set(key, (wipByArticle.get(key) || 0) + (Number(lot.issued_qty) || 0));
   }
 
   const articleMetrics = articles.map((a) => {
@@ -127,10 +128,10 @@ export default function DashboardOverview({
       valCls: 'text-indigo-600',
     },
     {
-      tab: 'articles',
+      tab: 'warehouse',
       label: 'Final Ready Stock',
       value: `${readyStock.toLocaleString('en-IN')} pcs`,
-      sub: `Across ${articles.length} barcode articles`,
+      sub: `Across ${articles.length} art numbers`,
       icon: Package,
       grad: 'linear-gradient(135deg,#10b981,#059669)',
       valCls: 'text-emerald-600',
@@ -419,7 +420,9 @@ export default function DashboardOverview({
               {lowFabrics.map((f) => (
                 <div key={f.id} className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200">
                   <span className="font-bold text-amber-900 truncate pr-2">Fabric: {f.fabric_name}</span>
-                  <span className="font-black text-rose-600 shrink-0">{f.remaining_qty} {f.unit} left</span>
+                  <span className="font-black text-rose-600 shrink-0">
+                    {f.remaining_qty} {f.unit} {Number(f.remaining_qty) < 0 ? '(MINUS)' : 'left'}
+                  </span>
                 </div>
               ))}
               {lowMaterials.map((m) => (

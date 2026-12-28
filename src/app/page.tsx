@@ -6,7 +6,6 @@ import { useAuth } from '@/context/AuthContext';
 import DashboardOverview from '@/components/erp/DashboardOverview';
 import PurchasesView from '@/components/erp/PurchasesView';
 import ProductionLotsView from '@/components/erp/ProductionLotsView';
-import ArticlesBarcodeView from '@/components/erp/ArticlesBarcodeView';
 import WorkersAccountsView from '@/components/erp/WorkersAccountsView';
 import SalesBillingView from '@/components/erp/SalesBillingView';
 import UsersAuditBackupView from '@/components/erp/UsersAuditBackupView';
@@ -52,8 +51,7 @@ const NAV = [
   { id: 'purchases', label: 'Fabric & Raw Materials', icon: Layers, group: 'Manufacturing' },
   { id: 'lots', label: 'Production Lots', icon: Scissors, group: 'Manufacturing' },
   { id: 'stageboard', label: 'Stage Board', icon: Kanban, group: 'Manufacturing' },
-  { id: 'warehouse', label: 'Warehouse Stock', icon: Warehouse, group: 'Manufacturing' },
-  { id: 'articles', label: 'Product Master', icon: QrCode, group: 'Manufacturing' },
+  { id: 'warehouse', label: 'Warehouse Stock (Art #)', icon: Warehouse, group: 'Manufacturing' },
   { id: 'workers', label: 'Stage Worker Accounts', icon: Users, group: 'Manufacturing' },
   { id: 'sales', label: 'Barcode POS', icon: ScanLine, group: 'Sales & Accounts' },
   { id: 'invoices', label: 'Sales Invoices', icon: FileText, group: 'Sales & Accounts' },
@@ -314,7 +312,7 @@ function ErpShell() {
                 {NAV.find((n) => n.id === activeTab)?.label || 'Command Center'}
               </h1>
               <p className={`text-[10px] sm:text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                8-Stage Production · Barcode Billing · Customer &amp; Karigar Ledgers
+                10-Stage Production · Lot-Size Barcodes · Art # Stock &amp; Billing
               </p>
             </div>
           </div>
@@ -423,7 +421,7 @@ function ErpShell() {
                     setData((prev: any) => ({
                       ...prev,
                       lots: (prev.lots || []).map((l: any) =>
-                        Number(l.lot_no) === Number(updatedLot.lot_no) ? updatedLot : l
+                        String(l.id) === String(updatedLot.id) ? updatedLot : l
                       ),
                     }));
                   }}
@@ -472,8 +470,11 @@ function ErpShell() {
                 />
               )}
               {activeTab === 'articles' && (
-                <ArticlesBarcodeView
-                  articles={data.articles}
+                <WarehouseView
+                  articles={data.stockCatalog || data.articles}
+                  warehouseEntries={data.warehouseEntries || []}
+                  lots={data.lots || []}
+                  sales={data.sales || []}
                   canDelete={canDelete}
                   onRefresh={fetchData}
                   onToast={showToast}
@@ -492,7 +493,9 @@ function ErpShell() {
               )}
               {(activeTab === 'sales' || activeTab === 'invoices' || activeTab === 'customers') && (
                 <SalesBillingView
-                  articles={data.articles}
+                  articles={data.stockCatalog || data.articles}
+                  lots={data.lots || []}
+                  legacyArticles={data.legacyArticles || []}
                   customers={data.customers}
                   sales={data.sales}
                   customerPayments={data.customerPayments}

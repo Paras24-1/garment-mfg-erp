@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readStore, readStoresBatch, writeStore } from '@/lib/storage';
 import { logAudit, moveToTrash } from '@/lib/audit';
 import { requireAuth } from '@/lib/session';
+import { computeArtStockCatalog, getStockKeyFromArtNo, normalizeLot, resolveBarcodeScan } from '@/lib/lotUtils';
 
 const CUST_KEY = 'mfg:customers';
 const CUST_FILE = 'customers.json';
@@ -59,8 +60,8 @@ export async function POST(req: Request) {
       ]);
       const customers: any[] = storeMap[CUST_KEY] || [];
       const sales: any[] = storeMap[SALES_KEY] || [];
-      const articles: any[] = storeMap['mfg:articles'] || [];
-      const lots: any[] = storeMap['mfg:lots'] || [];
+      const legacyArticles: any[] = storeMap['mfg:articles'] || [];
+      const lots: any[] = (storeMap['mfg:lots'] || []).map(normalizeLot);
       const warehouseEntries: any[] = storeMap['mfg:warehouse_entries'] || [];
       const salesReturns: any[] = storeMap[SRET_KEY] || [];
 
@@ -68,42 +69,73 @@ export async function POST(req: Request) {
       if (!customer) return NextResponse.json({ success: false, error: 'Please select a Customer' }, { status: 400 });
 
       const rawItems = Array.isArray(body.items) ? body.items : [];
-      if (rawItems.length === 0) return NextResponse.json({ success: false, error: 'Scan or select at least 1 article' }, { status: 400 });
+      if (rawItems.length === 0) return NextResponse.json({ success: false, error: 'Scan or select at least 1 item' }, { status: 400 });
 
+      const stockCatalog = computeArtStockCatalog({
+        lots,
+        warehouseEntries,
+        sales,
+        salesReturns,
+        legacyArticles,
+      });
+
+      // Track running requested qty per Art No. key so multiple size lines from the same Art No. can't oversell stock
+      const requestedByArt = new Map<string, number>();
       const items: any[] = [];
       for (const it of rawItems) {
-        const art = articles.find((a) => a.id === it.article_id || a.barcode === it.barcode);
+        const lookupKey = String(it.barcode || it.art_no || it.article_id || '').trim();
+        const resolved =
+          resolveBarcodeScan(lookupKey, lots, stockCatalog, legacyArticles) ||
+          (it.article_id
+            ? (() => {
+                const match = stockCatalog.find((s) => s.id === getStockKeyFromArtNo(it.article_id) || s.id === it.article_id);
+                return match
+                  ? {
+                      stockKey: match.id,
+                      art_no: match.art_no,
+                      code: match.code,
+                      name: match.name,
+                      barcode: match.barcode,
+                      size: undefined as string | undefined,
+                      lot_id: undefined as string | undefined,
+                      lot_code: undefined as string | undefined,
+                      wholesale_rate: match.wholesale_rate,
+                      ready_stock: match.ready_stock,
+                    }
+                  : null;
+              })()
+            : null);
+
+        if (!resolved) {
+          return NextResponse.json({ success: false, error: `Item not found for "${lookupKey}"` }, { status: 400 });
+        }
+
         const qty = Math.max(1, Number(it.qty) || 0);
-        const rate = Math.max(0, Number(it.rate ?? art?.wholesale_rate) || 0);
-        if (!art) return NextResponse.json({ success: false, error: 'Article not found' }, { status: 400 });
-
-        const lotProduced = lots
-          .filter((l) => (l.article_id === art.id || l.article_code === art.code) && (l.status === 'completed' || Number(l.final_packed_qty) > 0))
-          .reduce((s, l) => s + (Number(l.final_packed_qty) || 0), 0);
-        const directAdded = warehouseEntries
-          .filter((we) => we.article_id === art.id || we.article_code === art.code)
-          .reduce((s, we) => s + (Number(we.qty) || 0), 0);
-        const grossSold = sales
-          .reduce((s, inv) => s + (inv.items || []).filter((x: any) => x.article_id === art.id || x.article_code === art.code).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
-        const returnedQty = salesReturns
-          .reduce((s, sr) => s + (sr.items || []).filter((x: any) => x.article_id === art.id || x.article_code === art.code).reduce((xs: number, x: any) => xs + (Number(x.qty) || 0), 0), 0);
-        const readyStock = Math.max(0, lotProduced + directAdded - Math.max(0, grossSold - returnedQty));
-
-        if (qty > readyStock) {
+        const rate = Math.max(0, Number(it.rate ?? resolved.wholesale_rate) || 0);
+        const totalReqForArt = (requestedByArt.get(resolved.stockKey) || 0) + qty;
+        if (totalReqForArt > resolved.ready_stock) {
           return NextResponse.json(
-            { success: false, error: `Insufficient Ready Stock for ${art.code}: only ${readyStock} pcs available` },
+            {
+              success: false,
+              error: `Insufficient Ready Stock for ${resolved.code}: only ${resolved.ready_stock} pcs available`,
+            },
             { status: 400 }
           );
         }
+        requestedByArt.set(resolved.stockKey, totalReqForArt);
 
         items.push({
-          article_id: art.id,
-          article_code: art.code,
-          article_name: art.name,
-          barcode: art.barcode,
+          article_id: resolved.stockKey,
+          article_code: resolved.code,
+          article_name: resolved.name,
+          art_no: resolved.art_no || resolved.code,
+          size: String(it.size || resolved.size || '').trim(),
+          lot_id: String(it.lot_id || resolved.lot_id || '').trim(),
+          lot_code: String(it.lot_code || resolved.lot_code || '').trim(),
+          barcode: String(it.barcode || resolved.barcode || '').trim(),
           qty,
           rate,
-          amount: qty * rate,
+          amount: Number((qty * rate).toFixed(2)),
         });
       }
 
@@ -185,29 +217,52 @@ export async function POST(req: Request) {
     }
 
     if (action === 'create_sales_return') {
-      const [customers, sales, articles, returns] = await Promise.all([
-        readStore<any[]>(CUST_KEY, CUST_FILE, []),
-        readStore<any[]>(SALES_KEY, SALES_FILE, []),
-        readStore<any[]>('mfg:articles', 'articles.json', []),
-        readStore<any[]>(SRET_KEY, SRET_FILE, []),
+      const storeMap = await readStoresBatch([
+        { key: CUST_KEY, fileName: CUST_FILE, defaultVal: [] },
+        { key: SALES_KEY, fileName: SALES_FILE, defaultVal: [] },
+        { key: 'mfg:articles', fileName: 'articles.json', defaultVal: [] },
+        { key: 'mfg:lots', fileName: 'lots.json', defaultVal: [] },
+        { key: 'mfg:warehouse_entries', fileName: 'warehouse_entries.json', defaultVal: [] },
+        { key: SRET_KEY, fileName: SRET_FILE, defaultVal: [] },
       ]);
+      const customers: any[] = storeMap[CUST_KEY] || [];
+      const sales: any[] = storeMap[SALES_KEY] || [];
+      const legacyArticles: any[] = storeMap['mfg:articles'] || [];
+      const lots: any[] = (storeMap['mfg:lots'] || []).map(normalizeLot);
+      const warehouseEntries: any[] = storeMap['mfg:warehouse_entries'] || [];
+      const returns: any[] = storeMap[SRET_KEY] || [];
+
       const customer = customers.find((c) => c.id === body.customer_id);
       if (!customer) return NextResponse.json({ success: false, error: 'Select a customer' }, { status: 400 });
+
+      const stockCatalog = computeArtStockCatalog({
+        lots,
+        warehouseEntries,
+        sales,
+        salesReturns: returns,
+        legacyArticles,
+      });
 
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const items = rawItems
         .map((it: any) => {
-          const art = articles.find((a) => a.id === it.article_id);
+          const match = stockCatalog.find(
+            (s) => s.id === it.article_id || s.id === getStockKeyFromArtNo(it.art_no || it.article_id)
+          );
+          const legacy = legacyArticles.find((a) => a.id === it.article_id);
+          const artNo = String(match?.art_no || match?.code || legacy?.code || it.art_no || it.article_id || '').trim();
+          const name = String(match?.name || legacy?.name || artNo).trim();
           const qty = Number(it.qty) || 0;
-          const rate = Number(it.rate ?? art?.wholesale_rate) || 0;
-          if (!art || qty <= 0) return null;
+          const rate = Number(it.rate ?? match?.wholesale_rate ?? legacy?.wholesale_rate) || 0;
+          if (!artNo || qty <= 0) return null;
           return {
-            article_id: art.id,
-            article_code: art.code,
-            article_name: art.name,
+            article_id: getStockKeyFromArtNo(artNo),
+            article_code: artNo,
+            art_no: artNo,
+            article_name: name,
             qty,
             rate,
-            amount: qty * rate,
+            amount: Number((qty * rate).toFixed(2)),
           };
         })
         .filter(Boolean);
@@ -275,13 +330,31 @@ export async function PATCH(req: Request) {
     }
 
     if (body.type === 'invoice') {
-      const [sales, customers, articles] = await Promise.all([
-        readStore<any[]>(SALES_KEY, SALES_FILE, []),
-        readStore<any[]>(CUST_KEY, CUST_FILE, []),
-        readStore<any[]>('mfg:articles', 'articles.json', []),
+      const storeMap = await readStoresBatch([
+        { key: SALES_KEY, fileName: SALES_FILE, defaultVal: [] },
+        { key: CUST_KEY, fileName: CUST_FILE, defaultVal: [] },
+        { key: 'mfg:articles', fileName: 'articles.json', defaultVal: [] },
+        { key: 'mfg:lots', fileName: 'lots.json', defaultVal: [] },
+        { key: 'mfg:warehouse_entries', fileName: 'warehouse_entries.json', defaultVal: [] },
+        { key: SRET_KEY, fileName: SRET_FILE, defaultVal: [] },
       ]);
+      const sales: any[] = storeMap[SALES_KEY] || [];
+      const customers: any[] = storeMap[CUST_KEY] || [];
+      const legacyArticles: any[] = storeMap['mfg:articles'] || [];
+      const lots: any[] = (storeMap['mfg:lots'] || []).map(normalizeLot);
+      const warehouseEntries: any[] = storeMap['mfg:warehouse_entries'] || [];
+      const salesReturns: any[] = storeMap[SRET_KEY] || [];
+
       const idx = sales.findIndex((s) => s.id === body.id);
       if (idx === -1) return NextResponse.json({ success: false, error: 'Invoice not found' }, { status: 404 });
+
+      const stockCatalog = computeArtStockCatalog({
+        lots,
+        warehouseEntries,
+        sales,
+        salesReturns,
+        legacyArticles,
+      });
 
       const existing = sales[idx];
       let nextCustomerId = existing.customer_id;
@@ -298,18 +371,25 @@ export async function PATCH(req: Request) {
       if (Array.isArray(body.items)) {
         const rebuilt: any[] = [];
         for (const reqItem of body.items) {
-          const art = articles.find((a) => a.id === reqItem.article_id);
+          const match = stockCatalog.find(
+            (s) => s.id === reqItem.article_id || s.id === getStockKeyFromArtNo(reqItem.art_no || reqItem.article_id)
+          );
+          const legacy = legacyArticles.find((a) => a.id === reqItem.article_id);
           const q = Math.max(0, Number(reqItem.qty) || 0);
-          if (!art || q <= 0) continue;
-          const rate = Number(reqItem.rate ?? art.wholesale_rate ?? 0) || 0;
+          if ((!match && !legacy) || q <= 0) continue;
+          const artNo = String(match?.art_no || match?.code || legacy?.code || '').trim();
+          const name = String(match?.name || legacy?.name || artNo).trim();
+          const rate = Number(reqItem.rate ?? match?.wholesale_rate ?? legacy?.wholesale_rate ?? 0) || 0;
           rebuilt.push({
-            article_id: art.id,
-            article_code: art.code,
-            article_name: art.name,
-            barcode: art.barcode,
+            article_id: match?.id || legacy?.id || getStockKeyFromArtNo(artNo),
+            article_code: artNo,
+            art_no: artNo,
+            article_name: name,
+            size: reqItem.size || '',
+            barcode: reqItem.barcode || match?.barcode || legacy?.barcode || artNo,
             qty: q,
             rate,
-            amount: q * rate,
+            amount: Number((q * rate).toFixed(2)),
           });
         }
         if (rebuilt.length === 0) {
@@ -320,12 +400,13 @@ export async function PATCH(req: Request) {
 
       const subtotal = nextItems.reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0);
       const totalQty = nextItems.reduce((s: number, i: any) => s + (Number(i.qty) || 0), 0);
-      const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : (Number(existing.discount) || 0);
-      const tax = body.tax !== undefined ? Math.max(0, Number(body.tax) || 0) : (Number(existing.tax) || 0);
+      const discount = body.discount !== undefined ? Math.max(0, Number(body.discount) || 0) : Number(existing.discount) || 0;
+      const tax = body.tax !== undefined ? Math.max(0, Number(body.tax) || 0) : Number(existing.tax) || 0;
       const net = Math.max(0, subtotal - discount + tax);
-      const paidAmount = body.paid_amount !== undefined
-        ? Math.min(net, Math.max(0, Number(body.paid_amount) || 0))
-        : Math.min(net, Math.max(0, Number(existing.paid_amount) || 0));
+      const paidAmount =
+        body.paid_amount !== undefined
+          ? Math.min(net, Math.max(0, Number(body.paid_amount) || 0))
+          : Math.min(net, Math.max(0, Number(existing.paid_amount) || 0));
       const balanceDue = Math.max(0, net - paidAmount);
 
       sales[idx] = {

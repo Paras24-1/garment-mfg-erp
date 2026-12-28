@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readStore } from '@/lib/storage';
 import { requireAuth } from '@/lib/session';
 import { STAGE_DEFINITIONS } from '@/types/erp';
+import { computeArtStockCatalog, getLotCode, normalizeFabricUsage, normalizeLot } from '@/lib/lotUtils';
 
 function buildDeterministicReply(
   query: string,
@@ -10,6 +11,8 @@ function buildDeterministicReply(
     fabrics: any[];
     materials: any[];
     articles: any[];
+    warehouseEntries: any[];
+    salesReturns: any[];
     workers: any[];
     vendors: any[];
     customers: any[];
@@ -17,58 +20,54 @@ function buildDeterministicReply(
   }
 ): { reply: string; navigateTo?: string; actionLabel?: string } {
   const q = query.toLowerCase().trim();
-  const { lots, fabrics, materials, articles, workers, vendors, customers, sales } = data;
+  const { fabrics, materials, articles, warehouseEntries, salesReturns, workers, vendors, customers, sales } = data;
+  const lots = (data.lots || []).map(normalizeLot);
 
   const activeLots = lots.filter((l) => l.status !== 'completed');
   const completedLots = lots.filter((l) => l.status === 'completed');
 
-  // Enrich fabric/material remaining
   const fabConsumed = new Map<string, number>();
   const matConsumed = new Map<string, number>();
-  const artProduced = new Map<string, number>();
   for (const lot of lots) {
-    for (const f of lot.fabrics_used || []) {
-      fabConsumed.set(f.fabric_id, (fabConsumed.get(f.fabric_id) || 0) + (Number(f.qty) || 0));
+    for (const rawF of lot.fabrics_used || []) {
+      const f = normalizeFabricUsage(rawF);
+      fabConsumed.set(f.fabric_id, (fabConsumed.get(f.fabric_id) || 0) + f.consumed_qty);
     }
     for (const m of lot.materials_used || []) {
       matConsumed.set(m.material_id, (matConsumed.get(m.material_id) || 0) + (Number(m.qty) || 0));
     }
-    if (lot.status === 'completed' || Number(lot.final_packed_qty) > 0) {
-      const key = lot.article_id || lot.article_code;
-      artProduced.set(key, (artProduced.get(key) || 0) + (Number(lot.final_packed_qty) || 0));
-    }
   }
 
-  const artSold = new Map<string, { qty: number; rev: number }>();
-  for (const inv of sales) {
-    for (const it of inv.items || []) {
-      const key = it.article_id || it.article_code;
-      const cur = artSold.get(key) || { qty: 0, rev: 0 };
-      artSold.set(key, {
-        qty: cur.qty + (Number(it.qty) || 0),
-        rev: cur.rev + (Number(it.amount) || (Number(it.qty) || 0) * (Number(it.rate) || 0)),
-      });
-    }
-  }
-
-  const enrichedArticles = articles.map((a) => {
-    const produced = artProduced.get(a.id) || artProduced.get(a.code) || 0;
-    const s = artSold.get(a.id) || artSold.get(a.code) || { qty: 0, rev: 0 };
-    return {
-      ...a,
-      produced,
-      sold: s.qty,
-      revenue: s.rev,
-      ready: Math.max(0, produced - s.qty),
-    };
-  });
+  const enrichedArticles = computeArtStockCatalog({
+    lots,
+    warehouseEntries,
+    sales,
+    salesReturns,
+    legacyArticles: articles,
+  }).map((s) => ({
+    ...s,
+    produced: s.produced_qty,
+    sold: s.sold_qty,
+    revenue: s.sold_qty * (s.wholesale_rate || 0),
+    ready: s.ready_stock,
+  }));
 
   // 1. Specific worker / customer name check
   const matchedWorker = workers.find((w) => w.name && q.includes(String(w.name).toLowerCase()));
   if (matchedWorker) {
     const earned = lots.reduce((sum, l) => {
-      const stageHit = (l.stages || []).filter((st: any) => st.worker_id === matchedWorker.id && st.status === 'completed');
-      return sum + stageHit.reduce((x: number, st: any) => x + (Number(st.wage_amount) || 0), 0);
+      let stageTotal = 0;
+      for (const st of l.stages || []) {
+        if (st.status !== 'completed') continue;
+        if (Array.isArray(st.workers) && st.workers.length > 0) {
+          stageTotal += st.workers
+            .filter((wa: any) => wa.worker_id === matchedWorker.id)
+            .reduce((x: number, wa: any) => x + (Number(wa.wage_amount) || 0), 0);
+        } else if (st.worker_id === matchedWorker.id) {
+          stageTotal += Number(st.wage_amount) || 0;
+        }
+      }
+      return sum + stageTotal;
     }, 0);
     return {
       reply: `Worker ${matchedWorker.name} (${matchedWorker.stage}):\n• Total Earned: ₹${earned.toLocaleString('en-IN')}\n• Default Rate: ₹${matchedWorker.default_rate}/pc\n• Phone: ${matchedWorker.phone || '—'}`,
@@ -119,29 +118,29 @@ function buildDeterministicReply(
   }
 
   // 3. Low Stock / Restock / Khatam
-  if (q.includes('low') || q.includes('stock') || q.includes('short') && !q.includes('shortage') || q.includes('khatam') || q.includes('restock') || q.includes('fabric') || q.includes('trim') || q.includes('material')) {
+  if (q.includes('low') || q.includes('stock') || (q.includes('short') && !q.includes('shortage')) || q.includes('khatam') || q.includes('restock') || q.includes('fabric') || q.includes('trim') || q.includes('material')) {
     const lowArts = enrichedArticles.filter((a) => a.ready < 25).sort((a, b) => a.ready - b.ready);
     const lowFabs = fabrics
-      .map((f) => ({ ...f, rem: Math.max(0, (Number(f.qty) || 0) - (fabConsumed.get(f.id) || 0)) }))
+      .map((f) => ({ ...f, rem: (Number(f.qty) || 0) - (fabConsumed.get(f.id) || 0) }))
       .filter((f) => f.status === 'in_stock' && f.rem < 50);
     const lowMats = materials
-      .map((m) => ({ ...m, rem: Math.max(0, (Number(m.qty) || 0) - (matConsumed.get(m.id) || 0)) }))
+      .map((m) => ({ ...m, rem: (Number(m.qty) || 0) - (matConsumed.get(m.id) || 0) }))
       .filter((m) => m.rem < 100);
 
     const lines: string[] = [];
-    lowArts.slice(0, 4).forEach((a) => lines.push(`• Article ${a.code} (${a.name}): ${a.ready} pcs ready`));
-    lowFabs.slice(0, 4).forEach((f) => lines.push(`• Fabric ${f.fabric_name}: ${f.rem.toFixed(1)} ${f.unit} left`));
+    lowArts.slice(0, 4).forEach((a) => lines.push(`• Art ${a.code} (${a.name}): ${a.ready} pcs ready`));
+    lowFabs.slice(0, 4).forEach((f) => lines.push(`• Fabric ${f.fabric_name}: ${f.rem.toFixed(1)} ${f.unit} ${f.rem < 0 ? '(MINUS)' : 'left'}`));
     lowMats.slice(0, 4).forEach((m) => lines.push(`• ${m.category} ${m.item_name}: ${m.rem.toFixed(1)} ${m.unit} left`));
 
     if (lines.length === 0) {
       return {
-        reply: 'All articles, fabrics, and trims are well stocked right now.',
+        reply: 'All art numbers, fabrics, and trims are well stocked right now.',
         navigateTo: 'purchases',
         actionLabel: 'View Inventory',
       };
     }
     return {
-      reply: `Low Stock Alert (${lowArts.length} articles, ${lowFabs.length} fabrics, ${lowMats.length} trims):\n${lines.join('\n')}`,
+      reply: `Low Stock Alert (${lowArts.length} art nos., ${lowFabs.length} fabrics, ${lowMats.length} trims):\n${lines.join('\n')}`,
       navigateTo: lowArts.length > 0 ? 'lots' : 'purchases',
       actionLabel: lowArts.length > 0 ? 'Issue Production Lot' : 'Restock Purchases',
     };
@@ -169,13 +168,13 @@ function buildDeterministicReply(
   // 5. Shortage / Loss report
   if (q.includes('shortage') || q.includes('loss') || q.includes('nuksan')) {
     const withShort = lots
-      .filter((l) => (Number(l.shortage_pcs) || 0) > 0)
-      .sort((a, b) => (Number(b.shortage_pcs) || 0) - (Number(a.shortage_pcs) || 0));
+      .filter((l) => (Number(l.total_shortage_qty) || 0) > 0)
+      .sort((a, b) => (Number(b.total_shortage_qty) || 0) - (Number(a.total_shortage_qty) || 0));
     if (withShort.length === 0) {
       return { reply: 'Zero piece shortages recorded across production lots so far!', navigateTo: 'lots', actionLabel: 'View Lots' };
     }
-    const totalShort = withShort.reduce((s, l) => s + (Number(l.shortage_pcs) || 0), 0);
-    const lines = withShort.slice(0, 5).map((l) => `• Lot #${l.lot_no} (${l.article_code}): ${l.shortage_pcs} pcs short (${l.shortage_pct || 0}%)`);
+    const totalShort = withShort.reduce((s, l) => s + (Number(l.total_shortage_qty) || 0), 0);
+    const lines = withShort.slice(0, 5).map((l) => `• Lot ${getLotCode(l)} (${l.art_no || l.product_name}): ${l.total_shortage_qty} pcs short (${l.total_shortage_pct || 0}%)`);
     return {
       reply: `Piece Shortage Summary (Total ${totalShort} pcs across ${withShort.length} lots):\n${lines.join('\n')}`,
       navigateTo: 'lots',
@@ -212,7 +211,7 @@ function buildDeterministicReply(
   const totalSalesAmt = sales.reduce((s, x) => s + (Number(x.net_amount) || 0), 0);
   const readyTotal = enrichedArticles.reduce((s, a) => s + a.ready, 0);
   return {
-    reply: `Live Factory Snapshot:\n• Active WIP Lots: ${activeLots.length} (${completedLots.length} completed)\n• Ready Stock: ${readyTotal.toLocaleString('en-IN')} pcs across ${articles.length} articles\n• Sales Invoices: ${sales.length} (₹${totalSalesAmt.toLocaleString('en-IN')})\n• Customers: ${customers.length} · Workers: ${workers.length} · Vendors: ${vendors.length}\n\nTry asking: "pending customer payments", "low stock items", "top selling articles", "WIP stage status", or "shortage report".`,
+    reply: `Live Factory Snapshot:\n• Active WIP Lots: ${activeLots.length} (${completedLots.length} completed)\n• Ready Stock: ${readyTotal.toLocaleString('en-IN')} pcs across ${enrichedArticles.length} art numbers\n• Sales Invoices: ${sales.length} (₹${totalSalesAmt.toLocaleString('en-IN')})\n• Customers: ${customers.length} · Workers: ${workers.length} · Vendors: ${vendors.length}\n\nTry asking: "pending customer payments", "low stock items", "top selling articles", "WIP stage status", or "shortage report".`,
     navigateTo: 'overview',
     actionLabel: 'Refresh Overview',
   };
@@ -229,11 +228,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Please enter a question.' }, { status: 400 });
     }
 
-    const [lots, fabrics, materials, articles, workers, vendors, customers, sales] = await Promise.all([
+    const [lots, fabrics, materials, articles, warehouseEntries, salesReturns, workers, vendors, customers, sales] = await Promise.all([
       readStore<any[]>('mfg:lots', 'lots.json', []),
       readStore<any[]>('mfg:fabrics', 'fabrics.json', []),
       readStore<any[]>('mfg:materials', 'materials.json', []),
       readStore<any[]>('mfg:articles', 'articles.json', []),
+      readStore<any[]>('mfg:warehouse_entries', 'warehouse_entries.json', []),
+      readStore<any[]>('mfg:sales_returns', 'sales_returns.json', []),
       readStore<any[]>('mfg:workers', 'workers.json', []),
       readStore<any[]>('mfg:vendors', 'vendors.json', []),
       readStore<any[]>('mfg:customers', 'customers.json', []),
@@ -245,6 +246,8 @@ export async function POST(req: Request) {
       fabrics,
       materials,
       articles,
+      warehouseEntries,
+      salesReturns,
       workers,
       vendors,
       customers,

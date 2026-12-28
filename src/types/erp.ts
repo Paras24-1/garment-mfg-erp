@@ -1,11 +1,13 @@
 export type StageKey =
   | 'cutting'
   | 'print_emb'
+  | 'fabrication'
   | 'stitching'
   | 'overlock'
   | 'kaj_button'
   | 'washing'
   | 'press'
+  | 'sticker'
   | 'packing';
 
 export const STAGE_DEFINITIONS: Array<{
@@ -16,13 +18,18 @@ export const STAGE_DEFINITIONS: Array<{
 }> = [
   { key: 'cutting', label: 'Cutting', roleLabel: 'Cutting Master', optional: false },
   { key: 'print_emb', label: 'Print / Embroidery', roleLabel: 'Printer / Emb Unit', optional: true },
+  { key: 'fabrication', label: 'Fabrication', roleLabel: 'Fabrication Operator', optional: true },
   { key: 'stitching', label: 'Tailor Stitching', roleLabel: 'Tailor', optional: false },
   { key: 'overlock', label: 'Overlock', roleLabel: 'Overlock Operator', optional: true },
   { key: 'kaj_button', label: 'Kaj-Button', roleLabel: 'Kaj-Button Operator', optional: true },
   { key: 'washing', label: 'Washing', roleLabel: 'Washing Unit', optional: true },
   { key: 'press', label: 'Pressman', roleLabel: 'Pressman', optional: false },
+  { key: 'sticker', label: 'Sticker', roleLabel: 'Sticker Operator', optional: true },
   { key: 'packing', label: 'Packing', roleLabel: 'Packer', optional: false },
 ];
+
+export type LotSeries = 'L' | 'M';
+export const LOT_SERIES_LIST: LotSeries[] = ['L', 'M'];
 
 export const RAW_MATERIAL_CATEGORIES = [
   'Packing Box',
@@ -123,14 +130,54 @@ export interface Worker {
 }
 
 export interface StageWorkerAllocation {
+  row_id?: string;
   worker_id: string;
   worker_name: string;
+  color?: string;
+  size?: string;
   input_qty: number;
   output_qty: number;
   rejection_qty: number;
   shortage_qty: number;
   rate_per_pc: number;
   wage_amount: number;
+}
+
+export interface LotLineItem {
+  id: string;
+  qty: number;
+  color: string;
+  size: string;
+  worker_id?: string;
+  worker_name?: string;
+  rate_per_pc?: number;
+}
+
+export interface LotSizeBarcode {
+  size: string;
+  barcode: string;
+  qty: number;
+}
+
+export interface LotFabricUsage {
+  fabric_id: string;
+  fabric_name: string;
+  unit: string;
+  issued_qty: number;
+  returned_qty: number;
+  consumed_qty: number;
+  qty: number; // always mirrors consumed_qty for backward compatibility
+  rate: number;
+  cost: number;
+}
+
+export interface LotImageItem {
+  id: string;
+  data: string; // compressed JPEG/WebP data URL stored separately in mfg:lot_images:<lot_id>
+  caption?: string;
+  uploaded_at: string;
+  uploaded_by?: string;
+  size_kb?: number;
 }
 
 export interface LotStageEntry {
@@ -155,22 +202,24 @@ export interface LotStageEntry {
 
 export interface ProductionLot {
   id: string;
+  series?: LotSeries;
+  lot_seq?: number;
+  lot_code?: string;
   lot_no: number;
   date: string;
-  article_id: string;
-  article_code: string;
-  article_name: string;
+  article_id?: string;
+  article_code?: string;
+  article_name?: string;
+  art_no?: string;
+  product_name?: string;
+  product_details?: string;
+  wholesale_rate?: number;
   barcode: string;
+  size_barcodes?: LotSizeBarcode[];
   sizes: string;
+  items?: LotLineItem[];
   issued_qty: number;
-  fabrics_used: Array<{
-    fabric_id: string;
-    fabric_name: string;
-    unit: string;
-    qty: number;
-    rate: number;
-    cost: number;
-  }>;
+  fabrics_used: LotFabricUsage[];
   materials_used: Array<{
     material_id: string;
     item_name: string;
@@ -180,6 +229,8 @@ export interface ProductionLot {
     rate: number;
     cost: number;
   }>;
+  total_fabric_issued_qty?: number;
+  total_fabric_returned_qty?: number;
   total_fabric_qty: number;
   fabric_per_pc: number;
   fabric_cost_per_pc: number;
@@ -194,8 +245,11 @@ export interface ProductionLot {
   total_shortage_qty: number;
   total_shortage_pct: number;
   status: 'in_production' | 'completed';
+  parent_lot_id?: string;
   parent_lot_no?: number;
+  parent_lot_code?: string;
   split_label?: string;
+  image_count?: number;
   notes?: string;
 }
 
@@ -225,6 +279,10 @@ export interface SalesInvoice {
     article_id: string;
     article_code: string;
     article_name: string;
+    art_no?: string;
+    size?: string;
+    lot_id?: string;
+    lot_code?: string;
     barcode: string;
     qty: number;
     rate: number;

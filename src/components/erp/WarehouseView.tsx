@@ -24,7 +24,10 @@ export default function WarehouseView({
 }) {
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [articleId, setArticleId] = useState(articles[0]?.id || '');
+  const [whArtNo, setWhArtNo] = useState('');
+  const [whProductName, setWhProductName] = useState('');
+  const [whSize, setWhSize] = useState('');
+  const [whWholesale, setWhWholesale] = useState('');
   const [qty, setQty] = useState('');
   const [entryType, setEntryType] = useState<'direct_in' | 'opening' | 'adjustment'>('direct_in');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
@@ -96,16 +99,19 @@ export default function WarehouseView({
 
   const handleAddDirectStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    const aid = articleId || articles[0]?.id;
-    if (!aid) {
-      onToast('Create a product in Product Master first');
+    if (!whArtNo.trim()) {
+      onToast('Enter an Art Number');
       return;
     }
     const res = await fetch('/api/erp/warehouse', {
       method: editEntryId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...(editEntryId ? { id: editEntryId } : { article_id: aid }),
+        ...(editEntryId ? { id: editEntryId } : {}),
+        art_no: whArtNo.trim(),
+        product_name: whProductName.trim() || whArtNo.trim(),
+        size: whSize.trim(),
+        wholesale_rate: Number(whWholesale) || 0,
         qty: Number(qty) || 0,
         entry_type: entryType,
         date,
@@ -114,9 +120,13 @@ export default function WarehouseView({
     });
     const json = await res.json();
     if (json.success) {
-      onToast(editEntryId ? `Updated ${json.entry.id}` : `Added +${json.entry.qty} pcs direct ready stock for ${json.entry.article_code}`);
+      onToast(editEntryId ? `Updated ${json.entry.id}` : `Added +${json.entry.qty} pcs direct ready stock for Art #${json.entry.art_no || json.entry.article_code}`);
       setShowModal(false);
       setEditEntryId(null);
+      setWhArtNo('');
+      setWhProductName('');
+      setWhSize('');
+      setWhWholesale('');
       setQty('');
       setNotes('');
       await onRefresh();
@@ -182,7 +192,13 @@ export default function WarehouseView({
           </button>
           <button
             onClick={() => {
-              if (!articleId && articles[0]?.id) setArticleId(articles[0].id);
+              setEditEntryId(null);
+              setWhArtNo('');
+              setWhProductName('');
+              setWhSize('');
+              setWhWholesale('');
+              setQty('');
+              setNotes('');
               setShowModal(true);
             }}
             className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
@@ -479,7 +495,10 @@ export default function WarehouseView({
                     <button
                       onClick={() => {
                         setEditEntryId(we.id);
-                        setArticleId(we.article_id);
+                        setWhArtNo(we.art_no || we.article_code || '');
+                        setWhProductName(we.product_name || we.article_name || '');
+                        setWhSize(we.size || '');
+                        setWhWholesale(String(we.wholesale_rate || ''));
                         setQty(String(we.qty));
                         setEntryType(we.entry_type || 'direct_in');
                         setDate(we.date || new Date().toISOString().slice(0, 10));
@@ -519,20 +538,63 @@ export default function WarehouseView({
               <button onClick={() => setShowModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
             </div>
             <form onSubmit={handleAddDirectStock} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="text-[11px] font-bold text-slate-600">Select Product *</label>
-                <select
-                  required
-                  value={articleId}
-                  onChange={(e) => setArticleId(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
-                >
-                  {articles.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} — {a.name} (Ready: {a.ready_stock || 0} pcs)
-                    </option>
-                  ))}
-                </select>
+              <datalist id="wh-artno-list">
+                {articles.map((a) => (
+                  <option key={a.id} value={a.art_no || a.code}>{a.name}</option>
+                ))}
+              </datalist>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Art Number *</label>
+                  <input
+                    required
+                    list="wh-artno-list"
+                    value={whArtNo}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWhArtNo(val);
+                      const hit = articles.find((a) => (a.art_no || a.code).toLowerCase() === val.trim().toLowerCase());
+                      if (hit) {
+                        if (!whProductName) setWhProductName(hit.name);
+                        if (!whWholesale && hit.wholesale_rate) setWhWholesale(String(hit.wholesale_rate));
+                      }
+                    }}
+                    placeholder="e.g. 102"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Size (optional)</label>
+                  <input
+                    value={whSize}
+                    onChange={(e) => setWhSize(e.target.value)}
+                    placeholder="e.g. 26/36"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Product Name</label>
+                  <input
+                    value={whProductName}
+                    onChange={(e) => setWhProductName(e.target.value)}
+                    placeholder="e.g. Cargo Lower"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Wholesale Rate (₹)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={whWholesale}
+                    onChange={(e) => setWhWholesale(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 w-full px-3 py-2 rounded-xl border bg-white font-bold"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>

@@ -238,6 +238,39 @@ export async function writeStore<T>(key: string, fileName: string, data: T): Pro
   writeLocalFile(fileName, data);
 }
 
+export async function deleteStore(key: string, fileName: string): Promise<void> {
+  const sb = getSupabaseConfig();
+  if (sb) {
+    const res = await fetchWithTimeout(`${sb.url}/rest/v1/erp_store?key=eq.${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: sb.key,
+        Authorization: `Bearer ${sb.key}`,
+      },
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase delete failed for ${key}: ${errText}`);
+    }
+    return;
+  }
+
+  const redis = getRedisConfig();
+  if (redis) {
+    await fetchWithTimeout(`${redis.url}/del/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redis.token}` },
+    });
+    return;
+  }
+
+  const targetDir = process.env.VERCEL ? tmpDir : prodDir;
+  const filePath = path.join(targetDir, fileName);
+  if (fs.existsSync(filePath)) {
+    fs.unlinkSync(filePath);
+  }
+}
+
 export async function listSupabaseBackupKeys(): Promise<Array<{ key: string; updated_at: string; data: any }>> {
   const sb = getSupabaseConfig();
   if (!sb) return [];

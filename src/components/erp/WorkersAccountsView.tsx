@@ -436,19 +436,24 @@ export default function WorkersAccountsView({
         </div>
       )}
 
-      {/* WORKER PASSBOOK MODAL */}
+      {/* WORKER PASSBOOK MODAL (Supports multiple size/color rows & different rates per size in same lot!) */}
       {passbookWorker && (() => {
-        const entries: Array<{ date: string; ref: string; particulars: string; credit: number; debit: number }> = [];
+        const entries: Array<{ date: string; ref: string; particulars: string; sizeColor?: string; credit: number; debit: number }> = [];
         for (const lot of lots) {
+          const lotCode = lot.lot_code || `${String(lot.series || 'L').toUpperCase()}-${lot.lot_seq ?? lot.lot_no}`;
+          const prodLabel = lot.art_no ? `Art #${lot.art_no} · ${lot.product_name || lot.article_name}` : (lot.product_name || lot.article_name || lot.article_code || '');
           for (const st of lot.stages || []) {
             if (st.status !== 'completed') continue;
             if (Array.isArray(st.workers) && st.workers.length > 0) {
-              const hit = st.workers.find((wa: any) => wa.worker_id === passbookWorker.id);
-              if (hit) {
+              // FIX: filter ALL rows for this worker (previous .find() dropped 2nd+ rows in same lot!)
+              const hits = st.workers.filter((wa: any) => wa.worker_id === passbookWorker.id);
+              for (const hit of hits) {
+                const sc = [hit.color, hit.size ? `Size ${hit.size}` : ''].filter(Boolean).join(' · ');
                 entries.push({
                   date: String(st.date_out || lot.date || '').slice(0, 10),
-                  ref: `LOT #${lot.lot_no}`,
-                  particulars: `${lot.article_code} · ${st.label} (${hit.output_qty} pcs @ ₹${hit.rate_per_pc})`,
+                  ref: `LOT ${lotCode}`,
+                  particulars: `${prodLabel} · ${st.label}${sc ? ` [${sc}]` : ''} (${hit.output_qty} pcs @ ₹${hit.rate_per_pc})`,
+                  sizeColor: sc,
                   credit: Number(hit.wage_amount) || 0,
                   debit: 0,
                 });
@@ -456,8 +461,8 @@ export default function WorkersAccountsView({
             } else if (st.worker_id === passbookWorker.id) {
               entries.push({
                 date: String(st.date_out || lot.date || '').slice(0, 10),
-                ref: `LOT #${lot.lot_no}`,
-                particulars: `${lot.article_code} · ${st.label} (${st.output_qty} pcs @ ₹${st.rate_per_pc})`,
+                ref: `LOT ${lotCode}`,
+                particulars: `${prodLabel} · ${st.label} (${st.output_qty} pcs @ ₹${st.rate_per_pc})`,
                 credit: Number(st.wage_amount) || 0,
                 debit: 0,
               });

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readStoresBatch } from '@/lib/storage';
 import { requireAuth } from '@/lib/session';
+import { computeArtStockCatalog, normalizeFabricUsage, normalizeLot } from '@/lib/lotUtils';
 
 export async function GET(req: Request) {
   const auth = requireAuth(req);
@@ -23,12 +24,13 @@ export async function GET(req: Request) {
       { key: 'mfg:fabric_gr', fileName: 'fabric_gr.json', defaultVal: [] },
       { key: 'mfg:sales_returns', fileName: 'sales_returns.json', defaultVal: [] },
     ]);
+
     const vendors: any[] = storeMap['mfg:vendors'] || [];
     const fabrics: any[] = storeMap['mfg:fabrics'] || [];
     const materials: any[] = storeMap['mfg:materials'] || [];
-    const articles: any[] = storeMap['mfg:articles'] || [];
+    const legacyArticles: any[] = storeMap['mfg:articles'] || [];
     const workers: any[] = storeMap['mfg:workers'] || [];
-    const lots: any[] = storeMap['mfg:lots'] || [];
+    const rawLots: any[] = storeMap['mfg:lots'] || [];
     const vendorPayments: any[] = storeMap['mfg:vendor_payments'] || [];
     const workerPayments: any[] = storeMap['mfg:worker_payments'] || [];
     const customers: any[] = storeMap['mfg:customers'] || [];
@@ -39,21 +41,21 @@ export async function GET(req: Request) {
     const fabricGr: any[] = storeMap['mfg:fabric_gr'] || [];
     const salesReturns: any[] = storeMap['mfg:sales_returns'] || [];
 
+    // Non-destructively normalize every lot (supports legacy + new series/ledger rows/returns/barcodes)
+    const lots = rawLots.map((l) => normalizeLot(l));
+
     const fabConsumedMap = new Map<string, number>();
     const matConsumedMap = new Map<string, number>();
-    const articleProducedMap = new Map<string, number>();
-    const workerStatsMap = new Map<string, { lots: Set<number>; pcs: number; shortage: number; earned: number }>();
+    const workerStatsMap = new Map<string, { lots: Set<string>; pcs: number; shortage: number; earned: number }>();
 
     for (const lot of lots) {
-      for (const f of lot.fabrics_used || []) {
-        fabConsumedMap.set(f.fabric_id, (fabConsumedMap.get(f.fabric_id) || 0) + (Number(f.qty) || 0));
+      for (const rawF of lot.fabrics_used || []) {
+        const f = normalizeFabricUsage(rawF);
+        // Consumed = Issued - Returned (so master returns automatically go back into stock!)
+        fabConsumedMap.set(f.fabric_id, (fabConsumedMap.get(f.fabric_id) || 0) + f.consumed_qty);
       }
       for (const m of lot.materials_used || []) {
         matConsumedMap.set(m.material_id, (matConsumedMap.get(m.material_id) || 0) + (Number(m.qty) || 0));
-      }
-      if (lot.status === 'completed' || Number(lot.final_packed_qty) > 0) {
-        const key = lot.article_id || lot.article_code;
-        articleProducedMap.set(key, (articleProducedMap.get(key) || 0) + (Number(lot.final_packed_qty) || 0));
       }
       for (const st of lot.stages || []) {
         if (st.status === 'completed') {
@@ -61,7 +63,7 @@ export async function GET(req: Request) {
             for (const wa of st.workers) {
               if (!wa.worker_id) continue;
               const cur = workerStatsMap.get(wa.worker_id) || { lots: new Set(), pcs: 0, shortage: 0, earned: 0 };
-              cur.lots.add(Number(lot.lot_no));
+              cur.lots.add(String(lot.id)); // unique across L-1 & M-1 series!
               cur.pcs += Number(wa.output_qty) || 0;
               cur.shortage += Number(wa.shortage_qty) || 0;
               cur.earned += Number(wa.wage_amount) || 0;
@@ -69,7 +71,7 @@ export async function GET(req: Request) {
             }
           } else if (st.worker_id) {
             const cur = workerStatsMap.get(st.worker_id) || { lots: new Set(), pcs: 0, shortage: 0, earned: 0 };
-            cur.lots.add(Number(lot.lot_no));
+            cur.lots.add(String(lot.id));
             cur.pcs += Number(st.output_qty) || 0;
             cur.shortage += Number(st.shortage_qty) || 0;
             cur.earned += Number(st.wage_amount) || 0;
@@ -84,6 +86,7 @@ export async function GET(req: Request) {
       fabGrQtyMap.set(g.fabric_id, (fabGrQtyMap.get(g.fabric_id) || 0) + (Number(g.qty) || 0));
     }
 
+    // ALLOW NEGATIVE FABRIC STOCK (no Math.max(0, ...) clamp!)
     const enrichedFabrics = fabrics.map((f) => {
       const consumed = fabConsumedMap.get(f.id) || 0;
       const grQty = fabGrQtyMap.get(f.id) || 0;
@@ -92,7 +95,7 @@ export async function GET(req: Request) {
         ...f,
         consumed_qty: Number(consumed.toFixed(2)),
         gr_qty: Number(grQty.toFixed(2)),
-        remaining_qty: Math.max(0, Number((qty - consumed - grQty).toFixed(2))),
+        remaining_qty: Number((qty - consumed - grQty).toFixed(2)),
       };
     });
 
@@ -102,48 +105,17 @@ export async function GET(req: Request) {
       return {
         ...m,
         consumed_qty: Number(consumed.toFixed(2)),
-        remaining_qty: Math.max(0, Number((qty - consumed).toFixed(2))),
+        remaining_qty: Number((qty - consumed).toFixed(2)),
       };
     });
 
-    const articleSoldMap = new Map<string, number>();
-    for (const inv of sales) {
-      for (const it of inv.items || []) {
-        const key = it.article_id || it.article_code;
-        articleSoldMap.set(key, (articleSoldMap.get(key) || 0) + (Number(it.qty) || 0));
-      }
-    }
-
-    const articleDirectMap = new Map<string, number>();
-    for (const we of warehouseEntries) {
-      const key = we.article_id || we.article_code;
-      articleDirectMap.set(key, (articleDirectMap.get(key) || 0) + (Number(we.qty) || 0));
-    }
-
-    const articleReturnedMap = new Map<string, number>();
-    for (const sr of salesReturns) {
-      for (const it of sr.items || []) {
-        const key = it.article_id || it.article_code;
-        articleReturnedMap.set(key, (articleReturnedMap.get(key) || 0) + (Number(it.qty) || 0));
-      }
-    }
-
-    const enrichedArticles = articles.map((a) => {
-      const lotProduced = articleProducedMap.get(a.id) || articleProducedMap.get(a.code) || 0;
-      const directAdded = articleDirectMap.get(a.id) || articleDirectMap.get(a.code) || 0;
-      const produced = lotProduced + directAdded;
-      const grossSold = articleSoldMap.get(a.id) || articleSoldMap.get(a.code) || 0;
-      const returned = articleReturnedMap.get(a.id) || articleReturnedMap.get(a.code) || 0;
-      const sold = Math.max(0, grossSold - returned);
-      return {
-        ...a,
-        lot_produced_qty: lotProduced,
-        direct_stock_qty: directAdded,
-        produced_qty: produced,
-        returned_qty: returned,
-        sold_qty: sold,
-        ready_stock: Math.max(0, produced - sold),
-      };
+    // Art-Number-based Warehouse & Sales Ready Stock Catalog (replaces mandatory Product Master!)
+    const stockCatalog = computeArtStockCatalog({
+      lots,
+      warehouseEntries,
+      sales,
+      salesReturns,
+      legacyArticles,
     });
 
     const enrichedVendors = vendors.map((v) => {
@@ -162,7 +134,7 @@ export async function GET(req: Request) {
 
     const enrichedWorkers = workers.map((w) => {
       const st = workerStatsMap.get(w.id);
-      const totalEarned = st ? st.earned : 0;
+      const totalEarned = st ? Number(st.earned.toFixed(2)) : 0;
       const totalPaid = workerPayments.filter((p) => p.worker_id === w.id).reduce((s, p) => s + (Number(p.amount) || 0), 0);
       return {
         ...w,
@@ -171,7 +143,7 @@ export async function GET(req: Request) {
         shortage_pcs: st ? st.shortage : 0,
         total_earned: totalEarned,
         total_paid: totalPaid,
-        balance_due: totalEarned - totalPaid,
+        balance_due: Number((totalEarned - totalPaid).toFixed(2)),
       };
     });
 
@@ -228,16 +200,25 @@ export async function GET(req: Request) {
           }))
         : [];
 
-    const bySerialDesc = (a: any, b: any) => (Number(b.serial_no) || Number(b.lot_no) || 0) - (Number(a.serial_no) || Number(a.lot_no) || 0);
+    const bySerialDesc = (a: any, b: any) =>
+      (Number(b.serial_no) || Number(b.lot_seq) || Number(b.lot_no) || 0) -
+      (Number(a.serial_no) || Number(a.lot_seq) || Number(a.lot_no) || 0);
+    const byDateThenSeqDesc = (a: any, b: any) => {
+      const d = String(b.date || '').localeCompare(String(a.date || ''));
+      if (d !== 0) return d;
+      return (Number(b.lot_seq ?? b.lot_no) || 0) - (Number(a.lot_seq ?? a.lot_no) || 0);
+    };
 
     return NextResponse.json({
       success: true,
       vendors: [...enrichedVendors].sort(bySerialDesc),
       fabrics: [...enrichedFabrics].sort(bySerialDesc),
       materials: [...enrichedMaterials].sort(bySerialDesc),
-      articles: [...enrichedArticles].sort(bySerialDesc),
+      articles: stockCatalog, // Art-Number catalog replaces Product Master everywhere seamlessly
+      stockCatalog,
+      legacyArticles,
       workers: [...enrichedWorkers].sort(bySerialDesc),
-      lots: [...lots].sort(bySerialDesc),
+      lots: [...lots].sort(byDateThenSeqDesc),
       vendorPayments: [...vendorPayments].sort(bySerialDesc),
       workerPayments: [...workerPayments].sort(bySerialDesc),
       customers: [...enrichedCustomers].sort(bySerialDesc),

@@ -621,7 +621,12 @@ export default function PurchasesView({
                       <div className="text-[10px] text-slate-500">{f.gsm} {f.color ? `· ${f.color}` : ''}</div>
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">{f.qty} {f.unit}</td>
-                    <td className="px-4 py-3 text-right font-black text-emerald-600">{f.remaining_qty} {f.unit}</td>
+                    <td className={`px-4 py-3 text-right font-black ${Number(f.remaining_qty) < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {f.remaining_qty} {f.unit}
+                      {Number(f.remaining_qty) < 0 && (
+                        <div className="text-[9px] font-black uppercase text-rose-600">Minus Stock</div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right">₹{f.rate}</td>
                     <td className="px-4 py-3 text-right font-bold">₹{f.total_amount.toLocaleString('en-IN')}</td>
                     <td className="px-4 py-3 text-center">

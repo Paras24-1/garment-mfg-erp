@@ -19,9 +19,9 @@ export default function StageBoardView({
     if (!filterText.trim()) return true;
     const q = filterText.trim().toLowerCase();
     return (
-      String(l.lot_no).includes(q) ||
-      String(l.article_code).toLowerCase().includes(q) ||
-      String(l.article_name).toLowerCase().includes(q)
+      String(l.lot_code || l.lot_no).toLowerCase().includes(q) ||
+      String(l.art_no || l.article_code || '').toLowerCase().includes(q) ||
+      String(l.product_name || l.article_name || '').toLowerCase().includes(q)
     );
   };
 
@@ -35,7 +35,7 @@ export default function StageBoardView({
           <div>
             <h2 className="text-sm font-black text-slate-900">Production Stage Board</h2>
             <p className="text-[11px] text-slate-500">
-              {activeLots.length} active WIP lots across 8 stages · {completedLots.length} completed
+              {activeLots.length} active WIP lots across {STAGE_DEFINITIONS.length} stages · {completedLots.length} completed
             </p>
           </div>
         </div>
@@ -91,13 +91,18 @@ export default function StageBoardView({
                         className="w-full text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 shadow-xs space-y-1.5 transition"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono font-black text-xs text-indigo-700">LOT #{lot.lot_no}</span>
+                          <span className={`font-mono font-black text-xs ${lot.series === 'M' ? 'text-emerald-700' : 'text-indigo-700'}`}>
+                            LOT {lot.lot_code || `L-${lot.lot_no}`}
+                          </span>
                           <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
                             {lot.issued_qty} pcs
                           </span>
                         </div>
                         <div className="text-xs font-bold text-slate-900 truncate">
-                          {lot.article_code} · {lot.article_name}
+                          {lot.art_no ? `Art #${lot.art_no} · ` : ''}{lot.product_name || lot.article_name}
+                        </div>
+                        <div className="text-[10px] font-bold text-indigo-700">
+                          Cost ₹{(Number(lot.total_cost_per_pc) || 0).toFixed(2)}/pc
                         </div>
                         <div className="text-[10px] text-slate-500 flex items-center justify-between">
                           <span className="truncate">
@@ -131,11 +136,13 @@ export default function StageBoardView({
             {completedLots.filter(matches).slice(0, 12).map((lot) => (
               <div key={lot.id} className="p-3 rounded-xl bg-white border border-emerald-200 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono font-black text-xs text-emerald-700">LOT #{lot.lot_no}</span>
+                  <span className="font-mono font-black text-xs text-emerald-700">LOT {lot.lot_code || `L-${lot.lot_no}`}</span>
                   <span className="text-[10px] font-black text-emerald-700">{lot.final_packed_qty} pcs</span>
                 </div>
-                <div className="text-xs font-bold text-slate-900 truncate">{lot.article_code} · {lot.article_name}</div>
-                <div className="text-[10px] text-slate-500">Cost ₹{lot.total_cost_per_pc || 0}/pc</div>
+                <div className="text-xs font-bold text-slate-900 truncate">
+                  {lot.art_no ? `Art #${lot.art_no} · ` : ''}{lot.product_name || lot.article_name}
+                </div>
+                <div className="text-[10px] font-bold text-slate-600">Cost ₹{(Number(lot.total_cost_per_pc) || 0).toFixed(2)}/pc</div>
               </div>
             ))}
             {completedLots.length === 0 && (

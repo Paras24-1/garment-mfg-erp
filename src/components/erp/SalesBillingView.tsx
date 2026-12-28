@@ -25,11 +25,14 @@ import {
 } from 'lucide-react';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { Article, Customer, SalesInvoice } from '@/types/erp';
+import { resolveBarcodeScan } from '@/lib/lotUtils';
 import { downloadCsv } from '@/lib/exportCsv';
 import BulkActionBar from '@/components/erp/BulkActionBar';
 
 export default function SalesBillingView({
   articles,
+  lots = [],
+  legacyArticles = [],
   customers,
   sales,
   customerPayments,
@@ -41,7 +44,9 @@ export default function SalesBillingView({
   onClearPreselectedPay,
   activeMode,
 }: {
-  articles: Article[];
+  articles: any[];
+  lots?: any[];
+  legacyArticles?: any[];
   customers: Customer[];
   sales: SalesInvoice[];
   customerPayments: any[];
@@ -60,7 +65,7 @@ export default function SalesBillingView({
 
   // Direct Sales Order / Invoice Cart
   const [customerId, setCustomerId] = useState(customers[0]?.id || '');
-  const [cart, setCart] = useState<Array<{ article_id: string; code: string; name: string; barcode: string; qty: number; rate: number; max: number }>>([]);
+  const [cart, setCart] = useState<Array<{ article_id: string; code: string; art_no?: string; size?: string; lot_id?: string; lot_code?: string; name: string; barcode: string; qty: number; rate: number; max: number }>>([]);
   const [discount, setDiscount] = useState('0');
   const [tax, setTax] = useState('0');
   const [paidNow, setPaidNow] = useState('0');
@@ -247,45 +252,74 @@ export default function SalesBillingView({
     }
   }, [preselectedPayCustomer]);
 
-  const addArticleToCart = (art: Article) => {
-    const stock = art.ready_stock || 0;
+  const addArticleToCart = (art: any, scanMeta?: { barcode?: string; size?: string; lot_id?: string; lot_code?: string; art_no?: string; wholesale_rate?: number }) => {
+    const stock = Number(art.ready_stock) || 0;
+    const itemBarcode = scanMeta?.barcode || art.barcode;
     if (stock <= 0) {
       onToast(`${art.code} has 0 Ready Stock! Complete Packing on a lot first.`);
       return;
     }
     setCart((prev) => {
-      const idx = prev.findIndex((x) => x.article_id === art.id);
+      const idx = prev.findIndex((x) => x.barcode === itemBarcode && x.article_id === art.id);
+      const usedOtherRows = prev
+        .filter((x, i) => x.article_id === art.id && i !== idx)
+        .reduce((s, x) => s + x.qty, 0);
+      const avail = Math.max(0, stock - usedOtherRows);
+      if (avail <= 0) {
+        onToast(`Max ready stock (${stock} pcs) already in cart for ${art.code}`);
+        return prev;
+      }
       if (idx !== -1) {
-        const nextQty = Math.min(stock, prev[idx].qty + 1);
-        return prev.map((x, i) => (i === idx ? { ...x, qty: nextQty } : x));
+        const nextQty = Math.min(avail, prev[idx].qty + 1);
+        return prev.map((x, i) => (i === idx ? { ...x, qty: nextQty, max: stock } : x));
       }
       return [
         ...prev,
         {
           article_id: art.id,
           code: art.code,
+          art_no: scanMeta?.art_no || art.art_no || art.code,
+          size: scanMeta?.size || '',
+          lot_id: scanMeta?.lot_id || '',
+          lot_code: scanMeta?.lot_code || '',
           name: art.name,
-          barcode: art.barcode,
+          barcode: itemBarcode,
           qty: 1,
-          rate: art.wholesale_rate,
+          rate: Number(scanMeta?.wholesale_rate ?? art.wholesale_rate) || 0,
           max: stock,
         },
       ];
     });
-    onToast(`Added ${art.code} to Sales Order`);
+    onToast(`Added ${art.code}${scanMeta?.size ? ` (Size ${scanMeta.size})` : ''} to Sales Order`);
   };
 
   const handleBarcodeLookup = (code: string) => {
     const clean = code.trim();
     if (!clean) return;
-    const match = articles.find(
-      (a) => a.barcode.toLowerCase() === clean.toLowerCase() || a.code.toLowerCase() === clean.toLowerCase()
-    );
-    if (!match) {
-      onToast(`No article found for barcode "${clean}"`);
+    const resolved = resolveBarcodeScan(clean, lots, articles, legacyArticles);
+    if (!resolved) {
+      onToast(`No Lot+Size barcode or Art # found for "${clean}"`);
       return;
     }
-    addArticleToCart(match);
+    addArticleToCart(
+      {
+        id: resolved.stockKey,
+        code: resolved.code,
+        art_no: resolved.art_no,
+        name: resolved.name,
+        barcode: resolved.barcode,
+        wholesale_rate: resolved.wholesale_rate,
+        ready_stock: resolved.ready_stock,
+      },
+      {
+        barcode: resolved.barcode,
+        size: resolved.size,
+        lot_id: resolved.lot_id,
+        lot_code: resolved.lot_code,
+        art_no: resolved.art_no,
+        wholesale_rate: resolved.wholesale_rate,
+      }
+    );
     setBarcodeInput('');
   };
 
@@ -308,7 +342,16 @@ export default function SalesBillingView({
           action: 'create_invoice',
           customer_id: cid,
           date: invDate,
-          items: cart.map((c) => ({ article_id: c.article_id, barcode: c.barcode, qty: c.qty, rate: c.rate })),
+          items: cart.map((c) => ({
+            article_id: c.article_id,
+            art_no: c.art_no || c.code,
+            size: c.size || '',
+            lot_id: c.lot_id || '',
+            lot_code: c.lot_code || '',
+            barcode: c.barcode,
+            qty: c.qty,
+            rate: c.rate,
+          })),
           discount: Number(discount) || 0,
           tax: Number(tax) || 0,
           paid_amount: Number(paidNow) || 0,
@@ -582,10 +625,15 @@ export default function SalesBillingView({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {cart.map((item, idx) => (
-                        <tr key={item.article_id}>
+                        <tr key={`${item.article_id}-${item.barcode}-${idx}`}>
                           <td className="px-4 py-2.5">
-                            <div className="font-bold text-slate-900">{item.code} — {item.name}</div>
-                            <div className="text-[10px] font-mono text-slate-400">{item.barcode} · Max {item.max} pcs</div>
+                            <div className="font-bold text-slate-900">
+                              {item.code} — {item.name}
+                              {item.size ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-black">Size {item.size}</span> : null}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {item.barcode}{item.lot_code ? ` · Lot ${item.lot_code}` : ''} · Max {item.max} pcs
+                            </div>
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <input

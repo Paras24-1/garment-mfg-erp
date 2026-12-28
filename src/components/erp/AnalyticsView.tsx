@@ -40,19 +40,20 @@ export default function AnalyticsView({
       }, 0) / completedLots.length
     : 0;
 
-  // Product costing & margin
+  // Product costing & margin (grouped by Art Number)
   const lotCostMap = new Map<string, { sumCost: number; count: number }>();
   for (const l of completedLots) {
     if ((Number(l.total_cost_per_pc) || 0) > 0) {
-      const cur = lotCostMap.get(l.article_id) || { sumCost: 0, count: 0 };
-      lotCostMap.set(l.article_id, { sumCost: cur.sumCost + Number(l.total_cost_per_pc), count: cur.count + 1 });
+      const k = String(l.art_no || l.article_code || l.lot_code || l.id).trim().toUpperCase();
+      const cur = lotCostMap.get(k) || { sumCost: 0, count: 0 };
+      lotCostMap.set(k, { sumCost: cur.sumCost + Number(l.total_cost_per_pc), count: cur.count + 1 });
     }
   }
 
   const productMargins = articles
     .map((a) => {
-      const lc = lotCostMap.get(a.id);
-      const avgCost = lc ? lc.sumCost / lc.count : 0;
+      const lc = lotCostMap.get(String(a.id || a.code).trim().toUpperCase());
+      const avgCost = lc ? lc.sumCost / lc.count : (Number(a.avg_cost_per_pc) || 0);
       const sellRate = Number(a.wholesale_rate) || 0;
       const margin = avgCost > 0 ? sellRate - avgCost : 0;
       const marginPct = sellRate > 0 && avgCost > 0 ? (margin / sellRate) * 100 : 0;
