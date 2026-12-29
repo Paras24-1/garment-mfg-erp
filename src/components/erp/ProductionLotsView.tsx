@@ -283,8 +283,10 @@ export default function ProductionLotsView({
     setShowIssueModal(true);
   };
 
-  const firstActiveStageKey: StageKey = STAGE_DEFINITIONS.find((d) => issueOps.includes(d.key))?.key || 'cutting';
-  const firstActiveStageDef = STAGE_DEFINITIONS.find((d) => d.key === firstActiveStageKey) || STAGE_DEFINITIONS[0];
+  const selectedActiveStageDefs = STAGE_DEFINITIONS.filter((d) => issueOps.includes(d.key));
+  const firstActiveStageDef = selectedActiveStageDefs[0] || STAGE_DEFINITIONS[0];
+  const nextActiveStageDef = selectedActiveStageDefs[1];
+  const firstActiveStageKey: StageKey = firstActiveStageDef.key;
   const firstStageWorkers = workers.filter((w) => w.stage === firstActiveStageKey);
   const issueWorkerOptions = firstStageWorkers.length > 0 ? firstStageWorkers : workers;
 
@@ -2024,7 +2026,11 @@ export default function ProductionLotsView({
               <div className="flex gap-2">
                 <button type="button" onClick={() => setShowIssueModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 disabled:opacity-50 text-white font-black">
-                  {saving ? 'Issuing Lot…' : `Issue ${getNextCodeForSeries(issueSeries)} to ${firstActiveStageDef.label}`}
+                  {saving
+                    ? 'Issuing Lot…'
+                    : nextActiveStageDef
+                      ? `Issue ${getNextCodeForSeries(issueSeries)} (${firstActiveStageDef.label} Done → Unlock ${nextActiveStageDef.label})`
+                      : `Issue & Complete ${getNextCodeForSeries(issueSeries)}`}
                 </button>
               </div>
             </form>

@@ -221,11 +221,11 @@ export async function POST(req: Request) {
                 color: it.color,
                 size: it.size,
                 input_qty: it.qty,
-                output_qty: 0,
+                output_qty: it.qty,
                 rejection_qty: 0,
                 shortage_qty: 0,
                 rate_per_pc: r,
-                wage_amount: 0,
+                wage_amount: Number((it.qty * r).toFixed(2)),
               };
             })
           : undefined;
@@ -236,17 +236,64 @@ export async function POST(req: Request) {
             firstDef.roleLabel
           : fallbackWorker?.name || firstDef.roleLabel;
 
+      const firstStageWage =
+        initialAllocations && initialAllocations.length > 0
+          ? Number(initialAllocations.reduce((s, a) => s + a.wage_amount, 0).toFixed(2))
+          : Number((issuedQty * fallbackRate).toFixed(2));
+      const firstStageAvgRate = issuedQty > 0 ? Number((firstStageWage / issuedQty).toFixed(2)) : fallbackRate;
+
+      // Carry forward exact (color, size, qty) rows into the immediately unlocked next stage
+      const carryForwardRows =
+        initialAllocations && initialAllocations.length > 0
+          ? initialAllocations.map((a) => ({
+              row_id: a.row_id,
+              worker_id: '',
+              worker_name: '',
+              color: a.color || '',
+              size: a.size || '',
+              input_qty: a.output_qty,
+              output_qty: a.output_qty,
+              rejection_qty: 0,
+              shortage_qty: 0,
+              rate_per_pc: 0,
+              wage_amount: 0,
+            }))
+          : undefined;
+
+      const nextDef = finalDefs[1];
+
+      // Auto-complete the first stage (e.g. Cutting) and unlock the next stage on Issue Lot
       const stages: LotStageEntry[] = finalDefs.map((def, idx) => {
         if (idx === 0) {
           return {
             stage: def.key,
             label: def.label,
             optional: def.optional,
-            status: 'in_progress',
+            status: 'completed',
             worker_id: (rowWorkersAssigned ? initialAllocations?.[0]?.worker_id : fallbackWorker?.id) || '',
             worker_name: firstWorkerSummary,
             workers: initialAllocations,
-            rate_per_pc: fallbackRate || initialAllocations?.[0]?.rate_per_pc || 0,
+            rate_per_pc: firstStageAvgRate,
+            input_qty: issuedQty,
+            output_qty: issuedQty,
+            rejection_qty: 0,
+            shortage_qty: 0,
+            shortage_pct: 0,
+            wage_amount: firstStageWage,
+            date_in: date,
+            date_out: date,
+          };
+        }
+        if (idx === 1) {
+          return {
+            stage: def.key,
+            label: def.label,
+            optional: def.optional,
+            status: 'in_progress',
+            worker_id: '',
+            worker_name: '',
+            workers: carryForwardRows,
+            rate_per_pc: 0,
             input_qty: issuedQty,
             output_qty: 0,
             rejection_qty: 0,
@@ -294,8 +341,8 @@ export async function POST(req: Request) {
         fabrics_used: fabricsUsed,
         materials_used: materialsUsed,
         stages,
-        current_stage: firstDef.key,
-        status: 'in_production',
+        current_stage: nextDef ? nextDef.key : 'completed',
+        status: nextDef ? 'in_production' : 'completed',
         image_count: 0,
         notes: String(body.notes || '').trim(),
       });
@@ -310,7 +357,7 @@ export async function POST(req: Request) {
         entity_type: 'lot',
         entity_id: lotId,
         label: `Lot ${lotCode} · ${artNo ? `Art ${artNo} · ` : ''}${productName} (${issuedQty} pcs)`,
-        details: `${firstDef.label} · ${items.length} row(s) · Cost ₹${newLot.total_cost_per_pc}/pc`,
+        details: `${firstDef.label} completed${nextDef ? ` → ${nextDef.label} unlocked` : ''} · ${items.length} row(s) · Cost ₹${newLot.total_cost_per_pc}/pc`,
       });
       return NextResponse.json({ success: true, lot: newLot, fabricsCreated: fabricsChanged });
     }
