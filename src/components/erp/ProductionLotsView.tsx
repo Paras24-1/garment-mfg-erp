@@ -1315,6 +1315,9 @@ export default function ProductionLotsView({
                           <Tag className="w-2.5 h-2.5" /> + Add Art #
                         </button>
                       )}
+                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-black shadow-xs">
+                        Total: {lot.issued_qty} pcs
+                      </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
                           lot.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
@@ -1950,6 +1953,22 @@ export default function ProductionLotsView({
                       </button>
                     </div>
                   ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-700 text-white shadow-sm">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-bold uppercase tracking-wide text-emerald-100">Lot Total Breakdown:</span>
+                    {ledgerRows
+                      .filter((r) => Number(r.qty) > 0)
+                      .map((r, i) => (
+                        <span key={r.id || i} className="px-2 py-0.5 rounded-md bg-white/15 font-bold">
+                          {r.size || 'STD'}: {Number(r.qty)} pcs
+                        </span>
+                      ))}
+                  </div>
+                  <div className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-sm tracking-tight shadow">
+                    Total: {previewTotalPcs} pcs
+                  </div>
                 </div>
 
                 {previewBarcodes.length > 0 && previewTotalPcs > 0 && (
@@ -2792,6 +2811,21 @@ export default function ProductionLotsView({
                       </button>
                     </div>
                   ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-700 text-white shadow-sm">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="font-bold uppercase tracking-wide text-indigo-100">Lot Total Breakdown:</span>
+                      {elItems
+                        .filter((r) => Number(r.qty) > 0)
+                        .map((r, i) => (
+                          <span key={r.id || i} className="px-2 py-0.5 rounded-md bg-white/15 font-bold">
+                            {r.size || 'STD'}: {Number(r.qty)} pcs
+                          </span>
+                        ))}
+                    </div>
+                    <div className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-sm tracking-tight shadow">
+                      Total: {elItems.reduce((s, r) => s + (Number(r.qty) || 0), 0)} pcs
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setElItems((p) => [...p, { id: `ROW-${Date.now()}`, qty: '', color: '', size: 'M', worker_id: '', rate_per_pc: '' }])}
