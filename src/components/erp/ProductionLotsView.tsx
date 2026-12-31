@@ -50,6 +50,7 @@ import {
 
 type IssueFabRow = {
   mode: 'existing' | 'new';
+  vendor_name?: string;
   fabric_id: string;
   fabric_name: string;
   unit: 'mtr' | 'kg' | 'yards';
@@ -218,6 +219,19 @@ export default function ProductionLotsView({
 
   const inStockMaterials = materials.filter((m) => (Number(m.remaining_qty) || 0) > 0);
   const allFabricsUsable = fabrics.filter((f) => f.status !== 'upcoming');
+  const fabricVendorOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of allFabricsUsable) {
+      const vKey = String(f.vendor_id || f.vendor_name || 'UNASSIGNED');
+      const vLabel = String(f.vendor_name || 'Direct / Unassigned');
+      if (!map.has(vKey)) map.set(vKey, vLabel);
+    }
+    return Array.from(map.entries()).map(([key, name]) => ({ key, name }));
+  }, [allFabricsUsable]);
+  const getFabricsForVendor = (vendorName?: string) => {
+    if (!vendorName) return allFabricsUsable;
+    return allFabricsUsable.filter((f) => (f.vendor_name || 'Direct / Unassigned') === vendorName);
+  };
 
   const colorSuggestions = useMemo(() => {
     const s = new Set<string>(['Tan', 'Mouse', 'Black', 'Grey', 'D Grey', 'Airforce', 'Pista', 'Coffee', 'Navy', 'White']);
@@ -1425,16 +1439,20 @@ export default function ProductionLotsView({
                             ]
                       );
                       setElFabrics(
-                        (lot.fabrics_used || []).map((f) => ({
-                          mode: 'existing' as const,
-                          fabric_id: f.fabric_id || '',
-                          fabric_name: f.fabric_name || '',
-                          unit: (['mtr', 'kg', 'yards'].includes(f.unit) ? f.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
-                          rate: f.rate !== undefined ? String(f.rate) : '',
-                          color: '',
-                          issued_qty: String(f.issued_qty ?? f.qty ?? ''),
-                          returned_qty: String(f.returned_qty ?? 0),
-                        }))
+                        (lot.fabrics_used || []).map((f) => {
+                          const master = fabrics.find((x) => x.id === f.fabric_id);
+                          return {
+                            mode: 'existing' as const,
+                            vendor_name: master?.vendor_name || '',
+                            fabric_id: f.fabric_id || '',
+                            fabric_name: f.fabric_name || '',
+                            unit: (['mtr', 'kg', 'yards'].includes(f.unit) ? f.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
+                            rate: f.rate !== undefined ? String(f.rate) : '',
+                            color: '',
+                            issued_qty: String(f.issued_qty ?? f.qty ?? ''),
+                            returned_qty: String(f.returned_qty ?? 0),
+                          };
+                        })
                       );
                       setElMaterials(
                         (lot.materials_used || []).map((m) => ({
@@ -1997,21 +2015,59 @@ export default function ProductionLotsView({
                             </button>
                           </>
                         ) : (
-                          <div className="col-span-11 sm:col-span-10 flex gap-2 items-center">
+                          <div className="col-span-11 sm:col-span-10 flex flex-wrap sm:flex-nowrap gap-2 items-center">
+                            <select
+                              value={row.vendor_name || ''}
+                              onChange={(e) => {
+                                const vn = e.target.value;
+                                const list = getFabricsForVendor(vn);
+                                const first = vn ? list[0] : undefined;
+                                setFabRows((p) =>
+                                  p.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          vendor_name: vn,
+                                          fabric_id: first?.id || '',
+                                          fabric_name: first?.fabric_name || '',
+                                          unit: (['mtr', 'kg', 'yards'].includes(first?.unit || '') ? first!.unit : r.unit) as 'mtr' | 'kg' | 'yards',
+                                          rate: first ? String(first.rate || 0) : '',
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="w-full sm:w-44 px-2.5 py-1.5 rounded-lg border bg-white font-semibold shrink-0"
+                            >
+                              <option value="">All Vendors</option>
+                              {fabricVendorOptions.map((v) => (
+                                <option key={v.key} value={v.name}>{v.name}</option>
+                              ))}
+                            </select>
                             <select
                               value={row.fabric_id}
                               onChange={(e) => {
                                 const f = fabrics.find((x) => x.id === e.target.value);
                                 setFabRows((p) =>
-                                  p.map((r, i) => (i === idx ? { ...r, fabric_id: e.target.value, rate: f ? String(f.rate || 0) : r.rate } : r))
+                                  p.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          fabric_id: e.target.value,
+                                          fabric_name: f?.fabric_name || '',
+                                          vendor_name: f?.vendor_name || r.vendor_name,
+                                          rate: f ? String(f.rate || 0) : r.rate,
+                                        }
+                                      : r
+                                  )
                                 );
                               }}
-                              className="flex-1 px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                              className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border bg-white font-bold"
                             >
-                              <option value="">— Select Fabric (incl. 0 / minus stock) —</option>
-                              {allFabricsUsable.map((f) => (
+                              <option value="">— Select Fabric —</option>
+                              {getFabricsForVendor(row.vendor_name).map((f) => (
                                 <option key={f.id} value={f.id}>
-                                  {f.fabric_name} ({f.remaining_qty} {f.unit} {f.remaining_qty < 0 ? 'MINUS' : 'left'} · ₹{f.rate})
+                                  {f.fabric_name}{!row.vendor_name && f.vendor_name ? ` [${f.vendor_name}]` : ''} ({f.remaining_qty} {f.unit} {f.remaining_qty < 0 ? 'MINUS' : 'left'} · ₹{f.rate})
                                 </option>
                               ))}
                             </select>
@@ -2419,21 +2475,49 @@ export default function ProductionLotsView({
                           </select>
                         </>
                       ) : (
-                        <select
-                          value={row.fabric_id}
-                          onChange={(e) => {
-                            const f = fabrics.find((x) => x.id === e.target.value);
-                            setEditFabRows((p) => p.map((r, i) => (i === idx ? { ...r, fabric_id: e.target.value, rate: f ? String(f.rate || 0) : r.rate } : r)));
-                          }}
-                          className="flex-1 px-2.5 py-1.5 rounded-lg border bg-white font-bold"
-                        >
-                          <option value="">— Select Fabric —</option>
-                          {allFabricsUsable.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.fabric_name} ({f.remaining_qty} {f.unit} · ₹{f.rate})
-                            </option>
-                          ))}
-                        </select>
+                        <>
+                          <select
+                            value={row.vendor_name || ''}
+                            onChange={(e) => {
+                              const vn = e.target.value;
+                              const first = vn ? getFabricsForVendor(vn)[0] : undefined;
+                              setEditFabRows((p) =>
+                                p.map((r, i) =>
+                                  i === idx
+                                    ? { ...r, vendor_name: vn, fabric_id: first?.id || '', rate: first ? String(first.rate || 0) : '' }
+                                    : r
+                                )
+                              );
+                            }}
+                            className="w-40 px-2 py-1.5 rounded-lg border bg-white font-semibold shrink-0"
+                          >
+                            <option value="">All Vendors</option>
+                            {fabricVendorOptions.map((v) => (
+                              <option key={v.key} value={v.name}>{v.name}</option>
+                            ))}
+                          </select>
+                          <select
+                            value={row.fabric_id}
+                            onChange={(e) => {
+                              const f = fabrics.find((x) => x.id === e.target.value);
+                              setEditFabRows((p) =>
+                                p.map((r, i) =>
+                                  i === idx
+                                    ? { ...r, fabric_id: e.target.value, vendor_name: f?.vendor_name || r.vendor_name, rate: f ? String(f.rate || 0) : r.rate }
+                                    : r
+                                )
+                              );
+                            }}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+                          >
+                            <option value="">— Select Fabric —</option>
+                            {getFabricsForVendor(row.vendor_name).map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.fabric_name}{!row.vendor_name && f.vendor_name ? ` [${f.vendor_name}]` : ''} ({f.remaining_qty} {f.unit} · ₹{f.rate})
+                              </option>
+                            ))}
+                          </select>
+                        </>
                       )}
                       <button type="button" onClick={() => setEditFabRows((p) => p.filter((_, i) => i !== idx))} className="text-rose-600 font-black px-2">×</button>
                     </div>
@@ -2722,31 +2806,61 @@ export default function ProductionLotsView({
                       </div>
                       <div className="grid grid-cols-12 gap-2">
                         {row.mode === 'existing' ? (
-                          <select
-                            value={row.fabric_id}
-                            onChange={(e) => {
-                              const f = allFabricsUsable.find((x) => x.id === e.target.value);
-                              setElFabrics((p) =>
-                                p.map((r, i) =>
-                                  i === idx
-                                    ? {
-                                        ...r,
-                                        fabric_id: e.target.value,
-                                        fabric_name: f?.fabric_name || '',
-                                        unit: (['mtr', 'kg', 'yards'].includes(f?.unit || '') ? f!.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
-                                        rate: f ? String(f.rate || '') : r.rate,
-                                      }
-                                    : r
-                                )
-                              );
-                            }}
-                            className="col-span-6 px-2 py-1.5 rounded-lg border bg-white font-bold"
-                          >
-                            <option value="">— Select Fabric —</option>
-                            {allFabricsUsable.map((f) => (
-                              <option key={f.id} value={f.id}>{f.fabric_name} ({f.remaining_qty ?? f.qty} {f.unit})</option>
-                            ))}
-                          </select>
+                          <>
+                            <select
+                              value={row.vendor_name || ''}
+                              onChange={(e) => {
+                                const vn = e.target.value;
+                                const first = vn ? getFabricsForVendor(vn)[0] : undefined;
+                                setElFabrics((p) =>
+                                  p.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          vendor_name: vn,
+                                          fabric_id: first?.id || '',
+                                          fabric_name: first?.fabric_name || '',
+                                          unit: (['mtr', 'kg', 'yards'].includes(first?.unit || '') ? first!.unit : r.unit) as 'mtr' | 'kg' | 'yards',
+                                          rate: first ? String(first.rate || '') : '',
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="col-span-12 sm:col-span-3 px-2 py-1.5 rounded-lg border bg-white font-semibold"
+                            >
+                              <option value="">All Vendors</option>
+                              {fabricVendorOptions.map((v) => (
+                                <option key={v.key} value={v.name}>{v.name}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={row.fabric_id}
+                              onChange={(e) => {
+                                const f = allFabricsUsable.find((x) => x.id === e.target.value);
+                                setElFabrics((p) =>
+                                  p.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          fabric_id: e.target.value,
+                                          fabric_name: f?.fabric_name || '',
+                                          vendor_name: f?.vendor_name || r.vendor_name,
+                                          unit: (['mtr', 'kg', 'yards'].includes(f?.unit || '') ? f!.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
+                                          rate: f ? String(f.rate || '') : r.rate,
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="col-span-12 sm:col-span-3 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                            >
+                              <option value="">— Select Fabric —</option>
+                              {getFabricsForVendor(row.vendor_name).map((f) => (
+                                <option key={f.id} value={f.id}>{f.fabric_name}{!row.vendor_name && f.vendor_name ? ` [${f.vendor_name}]` : ''} ({f.remaining_qty ?? f.qty} {f.unit})</option>
+                              ))}
+                            </select>
+                          </>
                         ) : (
                           <input
                             value={row.fabric_name}
