@@ -1063,55 +1063,265 @@ export async function PATCH(req: Request) {
   if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = await req.json();
-    const lots = await readStore<any[]>(LOTS_KEY, LOTS_FILE, []);
+    const storeMap = await readStoresBatch([
+      { key: LOTS_KEY, fileName: LOTS_FILE, defaultVal: [] },
+      { key: FABRICS_KEY, fileName: FABRICS_FILE, defaultVal: [] },
+      { key: 'mfg:materials', fileName: 'materials.json', defaultVal: [] },
+      { key: 'mfg:workers', fileName: 'workers.json', defaultVal: [] },
+    ]);
+    const lots: any[] = storeMap[LOTS_KEY] || [];
+    const fabrics: any[] = storeMap[FABRICS_KEY] || [];
+    const materials: any[] = storeMap['mfg:materials'] || [];
+    const workers: any[] = storeMap['mfg:workers'] || [];
+
     const idx = findLotIndex(lots, body);
     if (idx === -1) return NextResponse.json({ success: false, error: 'Lot not found' }, { status: 404 });
 
     const existing = lots[idx];
+    const lotCode = getLotCode(existing);
+    const nextDate = body.date ? String(body.date).trim() : existing.date;
     const nextProductName = body.product_name !== undefined ? String(body.product_name).trim() : existing.product_name;
     if (body.product_name !== undefined && !nextProductName) {
       return NextResponse.json({ success: false, error: 'Product Name cannot be empty' }, { status: 400 });
     }
+    const nextArtNo = body.art_no !== undefined ? String(body.art_no).trim() : existing.art_no;
+    const nextBarcode = body.barcode !== undefined ? String(body.barcode).trim() || existing.barcode : existing.barcode;
 
+    // 1. Line items (Qty, Color, Size, Worker, Rate)
     let nextItems = existing.items;
     let nextQty = body.issued_qty !== undefined ? Math.max(1, Number(body.issued_qty) || 1) : existing.issued_qty;
+    let nextSizes = body.sizes !== undefined ? String(body.sizes).trim() : existing.sizes;
+    let itemsUpdated = false;
     if (Array.isArray(body.items)) {
       const cleaned = body.items
-        .map((r: any, i: number) => ({
-          id: String(r.id || `ROW-${i + 1}`),
-          qty: Math.max(0, Number(r.qty) || 0),
-          color: String(r.color || '').trim(),
-          size: String(r.size || '').trim() || 'STD',
-          worker_id: String(r.worker_id || ''),
-          worker_name: String(r.worker_name || ''),
-          rate_per_pc: r.rate_per_pc !== undefined && r.rate_per_pc !== '' ? Math.max(0, Number(r.rate_per_pc) || 0) : undefined,
-        }))
+        .map((r: any, i: number) => {
+          const w = r.worker_id ? workers.find((x) => x.id === r.worker_id) : undefined;
+          return {
+            id: String(r.id || `ROW-${i + 1}`),
+            qty: Math.max(0, Number(r.qty) || 0),
+            color: String(r.color || '').trim(),
+            size: String(r.size || '').trim() || 'STD',
+            worker_id: w?.id || String(r.worker_id || ''),
+            worker_name: w?.name || String(r.worker_name || '').trim(),
+            rate_per_pc:
+              r.rate_per_pc !== undefined && r.rate_per_pc !== ''
+                ? Math.max(0, Number(r.rate_per_pc) || 0)
+                : Number(w?.default_rate ?? 0) || 0,
+          };
+        })
         .filter((r: any) => r.qty > 0);
-      if (cleaned.length > 0) {
-        nextItems = cleaned;
-        nextQty = cleaned.reduce((s: number, r: any) => s + r.qty, 0);
+      if (cleaned.length === 0) {
+        return NextResponse.json({ success: false, error: 'Keep at least 1 size/color row with qty > 0' }, { status: 400 });
+      }
+      nextItems = cleaned;
+      nextQty = cleaned.reduce((s: number, r: any) => s + r.qty, 0);
+      itemsUpdated = true;
+      if (body.sizes === undefined || !String(body.sizes).trim()) {
+        nextSizes = Array.from(new Set(cleaned.map((r: any) => r.size).filter(Boolean))).join(' / ') || 'STD';
+      }
+    }
+
+    // 2. Fabrics used (supports existing master OR inline auto-creation)
+    let nextFabrics = existing.fabrics_used || [];
+    let fabricsChanged = false;
+    if (Array.isArray(body.fabrics_used)) {
+      const rebuiltFabs: any[] = [];
+      let nextFabSerial = fabrics.reduce((m, f) => Math.max(m, Number(f.serial_no) || 0), 0);
+      for (const rf of body.fabrics_used) {
+        const issuedFab = Math.max(0, Number(rf.issued_qty ?? rf.qty) || 0);
+        const rawName = String(rf.fabric_name || '').trim();
+        if (issuedFab <= 0) continue;
+
+        let fab = rf.fabric_id ? fabrics.find((f) => f.id === rf.fabric_id) : undefined;
+        if (!fab && rawName) {
+          fab = fabrics.find((f) => String(f.fabric_name || '').trim().toLowerCase() === rawName.toLowerCase());
+        }
+        if (!fab && rawName) {
+          nextFabSerial += 1;
+          const unit = ['mtr', 'kg', 'yards'].includes(rf.unit) ? rf.unit : 'mtr';
+          const rate = Math.max(0, Number(rf.rate) || 0);
+          fab = {
+            id: `FAB-${String(nextFabSerial).padStart(3, '0')}`,
+            serial_no: nextFabSerial,
+            bill_no: '',
+            date: nextDate,
+            due_date: nextDate,
+            credit_days: 0,
+            vendor_id: 'VND-INLINE',
+            vendor_name: 'Direct (Pending Purchase Bill)',
+            fabric_name: rawName,
+            gsm: String(rf.gsm || '').trim(),
+            color: String(rf.color || '').trim(),
+            unit,
+            qty: 0,
+            rate,
+            total_amount: 0,
+            status: 'in_stock',
+            received_date: nextDate,
+            notes: `Auto-created while editing Lot ${lotCode}`,
+          };
+          fabrics.unshift(fab);
+          fabricsChanged = true;
+        }
+        if (!fab) continue;
+        const returnedFab = Math.min(issuedFab, Math.max(0, Number(rf.returned_qty) || 0));
+        const rate = rf.rate !== undefined && rf.rate !== '' ? Math.max(0, Number(rf.rate) || 0) : Number(fab.rate) || 0;
+        rebuiltFabs.push(
+          normalizeFabricUsage({
+            fabric_id: fab.id,
+            fabric_name: fab.fabric_name,
+            unit: rf.unit || fab.unit || 'mtr',
+            issued_qty: issuedFab,
+            returned_qty: returnedFab,
+            rate,
+          })
+        );
+      }
+      nextFabrics = rebuiltFabs;
+    }
+
+    // 3. Raw materials used
+    let nextMaterials = existing.materials_used || [];
+    if (Array.isArray(body.materials_used)) {
+      const rebuiltMats: any[] = [];
+      for (const rm of body.materials_used) {
+        const q = Math.max(0, Number(rm.qty) || 0);
+        if (!rm.material_id || q <= 0) continue;
+        const mat = materials.find((m) => m.id === rm.material_id);
+        if (!mat) {
+          return NextResponse.json({ success: false, error: 'Selected raw material not found' }, { status: 400 });
+        }
+        const rate = rm.rate !== undefined && rm.rate !== '' ? Math.max(0, Number(rm.rate) || 0) : Number(mat.rate) || 0;
+        rebuiltMats.push({
+          material_id: mat.id,
+          item_name: mat.item_name,
+          category: mat.category,
+          unit: mat.unit,
+          qty: Number(q.toFixed(2)),
+          rate,
+          cost: Number((q * rate).toFixed(2)),
+        });
+      }
+      nextMaterials = rebuiltMats;
+    }
+
+    // 4. Operations / stages pipeline (preserves existing completed/in_progress stage data)
+    let nextStages: LotStageEntry[] = Array.isArray(existing.stages) ? [...existing.stages] : [];
+    let nextCurrentStage = existing.current_stage;
+    let nextStatus = existing.status;
+
+    if (itemsUpdated && nextStages.length > 0 && body.sync_first_stage !== false) {
+      const first = nextStages[0];
+      const allocs = (nextItems || []).map((it: any) => {
+        const r = Number(it.rate_per_pc ?? first.rate_per_pc ?? 0) || 0;
+        return {
+          row_id: it.id,
+          worker_id: it.worker_id || first.worker_id || '',
+          worker_name: it.worker_name || first.worker_name || '',
+          color: it.color || '',
+          size: it.size || 'STD',
+          input_qty: it.qty,
+          output_qty: it.qty,
+          rejection_qty: 0,
+          shortage_qty: 0,
+          rate_per_pc: r,
+          wage_amount: Number((it.qty * r).toFixed(2)),
+        };
+      });
+      const totalWage = Number(allocs.reduce((s: number, a: any) => s + a.wage_amount, 0).toFixed(2));
+      const avgRate = nextQty > 0 ? Number((totalWage / nextQty).toFixed(2)) : first.rate_per_pc;
+      const summaryNames = Array.from(new Set(allocs.map((a: any) => a.worker_name).filter(Boolean))).join(', ') || first.worker_name;
+      nextStages[0] = {
+        ...first,
+        worker_name: summaryNames,
+        workers: allocs,
+        rate_per_pc: avgRate,
+        input_qty: nextQty,
+        output_qty: first.status === 'completed' ? nextQty : first.output_qty,
+        wage_amount: first.status === 'completed' ? totalWage : first.wage_amount,
+      };
+    }
+
+    if (Array.isArray(body.operations) && body.operations.length > 0) {
+      const allowedDefs = STAGE_DEFINITIONS.filter((d) => body.operations.includes(d.key));
+      if (allowedDefs.length === 0) {
+        return NextResponse.json({ success: false, error: 'Select at least 1 operation' }, { status: 400 });
+      }
+      const existingByKey = new Map(nextStages.map((s) => [s.stage, s]));
+      nextStages = allowedDefs.map((def) => {
+        const prev = existingByKey.get(def.key);
+        if (prev) return prev;
+        return {
+          stage: def.key,
+          label: def.label,
+          optional: def.optional,
+          status: 'pending',
+          worker_id: '',
+          worker_name: '',
+          rate_per_pc: 0,
+          input_qty: 0,
+          output_qty: 0,
+          rejection_qty: 0,
+          shortage_qty: 0,
+          shortage_pct: 0,
+          wage_amount: 0,
+        } as LotStageEntry;
+      });
+      const firstOpen = nextStages.find((s) => s.status !== 'completed' && s.status !== 'skipped');
+      if (firstOpen) {
+        if (firstOpen.status === 'pending') {
+          firstOpen.status = 'in_progress';
+          const prevDone = [...nextStages]
+            .slice(0, nextStages.indexOf(firstOpen))
+            .reverse()
+            .find((s) => s.status === 'completed' || s.status === 'skipped');
+          firstOpen.input_qty = prevDone ? prevDone.output_qty : nextQty;
+          firstOpen.date_in = firstOpen.date_in || nextDate;
+        }
+        nextCurrentStage = firstOpen.stage;
+        nextStatus = 'in_production';
+      } else {
+        nextCurrentStage = 'completed';
+        nextStatus = 'completed';
       }
     }
 
     lots[idx] = computeLotCostsAndShortage({
       ...existing,
-      date: body.date || existing.date,
+      date: nextDate,
       product_name: nextProductName || existing.product_name || existing.article_name,
+      article_name: nextProductName || existing.article_name,
       product_details: body.product_details !== undefined ? String(body.product_details).trim() : existing.product_details,
-      art_no: body.art_no !== undefined ? String(body.art_no).trim() : existing.art_no,
+      art_no: nextArtNo,
+      article_code: nextArtNo || lotCode,
+      barcode: nextBarcode,
       wholesale_rate: body.wholesale_rate !== undefined ? Math.max(0, Number(body.wholesale_rate) || 0) : existing.wholesale_rate,
       issued_qty: nextQty,
       items: nextItems,
-      sizes: body.sizes !== undefined ? String(body.sizes).trim() : existing.sizes,
+      sizes: nextSizes,
+      fabrics_used: nextFabrics,
+      materials_used: nextMaterials,
+      stages: nextStages,
+      current_stage: nextCurrentStage,
+      status: nextStatus,
       notes: body.notes !== undefined ? String(body.notes).trim() : existing.notes,
     });
-    await writeStore(LOTS_KEY, LOTS_FILE, lots);
+
+    if (fabricsChanged) {
+      await Promise.all([
+        writeStore(LOTS_KEY, LOTS_FILE, lots),
+        writeStore(FABRICS_KEY, FABRICS_FILE, fabrics),
+      ]);
+    } else {
+      await writeStore(LOTS_KEY, LOTS_FILE, lots);
+    }
+
     await logAudit(req, {
       action: 'EDIT',
       entity_type: 'lot',
       entity_id: lots[idx].id,
       label: `Edited Lot ${lots[idx].lot_code}${lots[idx].art_no ? ` · Art ${lots[idx].art_no}` : ''}`,
-      details: `${lots[idx].product_name} · ${nextQty} pcs · Wholesale ₹${lots[idx].wholesale_rate || 0}`,
+      details: `${lots[idx].product_name} · ${nextQty} pcs · ${nextFabrics.length} fabric(s) · ${nextMaterials.length} material(s) · Wholesale ₹${lots[idx].wholesale_rate || 0}`,
     });
     return NextResponse.json({ success: true, lot: lots[idx] });
   } catch (error: any) {

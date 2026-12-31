@@ -178,12 +178,19 @@ export default function ProductionLotsView({
   const [splitNotes, setSplitNotes] = useState('');
 
   const [editLotTarget, setEditLotTarget] = useState<ProductionLot | null>(null);
+  const [elTab, setElTab] = useState<'basic' | 'items' | 'fabrics' | 'materials' | 'ops'>('basic');
   const [elDate, setElDate] = useState('');
   const [elProductName, setElProductName] = useState('');
   const [elProductDetails, setElProductDetails] = useState('');
   const [elArtNo, setElArtNo] = useState('');
   const [elWholesale, setElWholesale] = useState('');
+  const [elBarcode, setElBarcode] = useState('');
+  const [elSizes, setElSizes] = useState('');
   const [elNotes, setElNotes] = useState('');
+  const [elItems, setElItems] = useState<LedgerRow[]>([]);
+  const [elFabrics, setElFabrics] = useState<IssueFabRow[]>([]);
+  const [elMaterials, setElMaterials] = useState<Array<{ material_id: string; qty: string; rate: string }>>([]);
+  const [elOps, setElOps] = useState<StageKey[]>(DEFAULT_OPS);
 
   const [addMatLot, setAddMatLot] = useState<ProductionLot | null>(null);
   const [extraMatRows, setExtraMatRows] = useState<Array<{ material_id: string; qty: string }>>([]);
@@ -683,12 +690,41 @@ export default function ProductionLotsView({
     }
   };
 
-  // Edit Lot Metadata (Product Name, Art No. editable at any stage, Wholesale Rate)
+  // Edit Full Lot (Basic Details, Sizes/Colors/Qty Rows, Fabrics, Raw Materials, Operations)
   const handleSaveEditLot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editLotTarget || saving) return;
     setSaving(true);
     try {
+      const validItems = elItems
+        .filter((r) => Number(r.qty) > 0)
+        .map((r) => ({
+          id: r.id,
+          qty: Number(r.qty) || 0,
+          color: r.color.trim(),
+          size: r.size.trim() || 'STD',
+          worker_id: r.worker_id || '',
+          rate_per_pc: r.rate_per_pc !== '' ? Number(r.rate_per_pc) || 0 : undefined,
+        }));
+      const validFabrics = elFabrics
+        .filter((f) => Number(f.issued_qty) > 0 && (f.fabric_id || f.fabric_name.trim()))
+        .map((f) => ({
+          fabric_id: f.mode === 'existing' ? f.fabric_id : '',
+          fabric_name: f.fabric_name.trim(),
+          unit: f.unit,
+          color: f.color.trim(),
+          rate: f.rate !== '' ? Number(f.rate) || 0 : undefined,
+          issued_qty: Number(f.issued_qty) || 0,
+          returned_qty: Number(f.returned_qty) || 0,
+        }));
+      const validMaterials = elMaterials
+        .filter((m) => m.material_id && Number(m.qty) > 0)
+        .map((m) => ({
+          material_id: m.material_id,
+          qty: Number(m.qty) || 0,
+          rate: m.rate !== '' ? Number(m.rate) || 0 : undefined,
+        }));
+
       const res = await fetch('/api/erp/lots', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -699,7 +735,13 @@ export default function ProductionLotsView({
           product_details: elProductDetails.trim(),
           art_no: elArtNo.trim(),
           wholesale_rate: Number(elWholesale) || 0,
+          barcode: elBarcode.trim(),
+          sizes: elSizes.trim(),
           notes: elNotes.trim(),
+          ...(validItems.length > 0 ? { items: validItems } : {}),
+          fabrics_used: validFabrics,
+          materials_used: validMaterials,
+          operations: elOps.length > 0 ? elOps : undefined,
         }),
       });
       const json = await res.json();
@@ -1352,14 +1394,62 @@ export default function ProductionLotsView({
                   <button
                     onClick={() => {
                       setEditLotTarget(lot);
+                      setElTab('basic');
                       setElDate(lot.date || '');
                       setElProductName(pName);
                       setElProductDetails(lot.product_details || '');
                       setElArtNo(aNo);
                       setElWholesale(String(wsRate || ''));
+                      setElBarcode(lot.barcode || '');
+                      setElSizes(lot.sizes || '');
                       setElNotes(lot.notes || '');
+                      setElItems(
+                        Array.isArray(lot.items) && lot.items.length > 0
+                          ? lot.items.map((r, i) => ({
+                              id: r.id || `ROW-${i + 1}`,
+                              qty: String(r.qty || ''),
+                              color: r.color || '',
+                              size: r.size || 'STD',
+                              worker_id: r.worker_id || '',
+                              rate_per_pc: r.rate_per_pc !== undefined ? String(r.rate_per_pc) : '',
+                            }))
+                          : [
+                              {
+                                id: 'ROW-1',
+                                qty: String(lot.issued_qty || ''),
+                                color: '',
+                                size: lot.sizes || 'STD',
+                                worker_id: lot.stages?.[0]?.worker_id || '',
+                                rate_per_pc: lot.stages?.[0]?.rate_per_pc !== undefined ? String(lot.stages[0].rate_per_pc) : '',
+                              },
+                            ]
+                      );
+                      setElFabrics(
+                        (lot.fabrics_used || []).map((f) => ({
+                          mode: 'existing' as const,
+                          fabric_id: f.fabric_id || '',
+                          fabric_name: f.fabric_name || '',
+                          unit: (['mtr', 'kg', 'yards'].includes(f.unit) ? f.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
+                          rate: f.rate !== undefined ? String(f.rate) : '',
+                          color: '',
+                          issued_qty: String(f.issued_qty ?? f.qty ?? ''),
+                          returned_qty: String(f.returned_qty ?? 0),
+                        }))
+                      );
+                      setElMaterials(
+                        (lot.materials_used || []).map((m) => ({
+                          material_id: m.material_id || '',
+                          qty: String(m.qty ?? ''),
+                          rate: m.rate !== undefined ? String(m.rate) : '',
+                        }))
+                      );
+                      setElOps(
+                        Array.isArray(lot.stages) && lot.stages.length > 0
+                          ? lot.stages.map((s) => s.stage)
+                          : DEFAULT_OPS
+                      );
                     }}
-                    title="Edit Lot / Art No."
+                    title="Edit Full Lot (All Fields)"
                     className="p-1.5 rounded-lg border text-indigo-600 hover:bg-indigo-50"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -2449,45 +2539,358 @@ export default function ProductionLotsView({
         </div>
       )}
 
-      {/* EDIT LOT METADATA MODAL (Art No. editable anytime, Wholesale Rate only — no MRP!) */}
+      {/* FULL EDIT LOT MODAL (Every single field editable anytime) */}
       {editLotTarget && (
         <div className="fixed inset-0 z-[235] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between">
-              <span className="text-sm font-black">Edit Lot {getLotCode(editLotTarget)}</span>
-              <button onClick={() => setEditLotTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between shrink-0">
+              <div>
+                <div className="text-sm font-black">Edit Full Lot — {getLotCode(editLotTarget)}</div>
+                <div className="text-[11px] text-indigo-300">Edit any detail, optional field, sizes, fabrics, materials, or operations</div>
+              </div>
+              <button type="button" onClick={() => setEditLotTarget(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
             </div>
-            <form onSubmit={handleSaveEditLot} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="font-bold block mb-1">Product Name *</label>
-                <input required value={elProductName} onChange={(e) => setElProductName(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Art Number (Non-unique)</label>
-                  <input list="erp-artno-list" value={elArtNo} onChange={(e) => setElArtNo(e.target.value)} placeholder="e.g. 102" className="w-full px-3 py-2 rounded-xl border font-mono font-bold" />
+
+            <div className="px-4 py-2.5 bg-slate-100 border-b flex flex-wrap gap-1.5 shrink-0">
+              {([
+                ['basic', '1. Basic Details'],
+                ['items', `2. Sizes / Qty (${elItems.length})`],
+                ['fabrics', `3. Fabrics (${elFabrics.length})`],
+                ['materials', `4. Raw Materials (${elMaterials.length})`],
+                ['ops', `5. Operations (${elOps.length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setElTab(key)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                    elTab === key ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveEditLot} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {elTab === 'basic' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="font-bold block mb-1">Product Name *</label>
+                    <input required value={elProductName} onChange={(e) => setElProductName(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="font-bold block mb-1">Art Number (Non-unique)</label>
+                      <input list="erp-artno-list" value={elArtNo} onChange={(e) => setElArtNo(e.target.value)} placeholder="e.g. 102" className="w-full px-3 py-2 rounded-xl border font-mono font-bold" />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Wholesale Rate (₹/pc)</label>
+                      <input type="number" step="any" min={0} value={elWholesale} onChange={(e) => setElWholesale(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Issue Date</label>
+                      <input type="date" value={elDate} onChange={(e) => setElDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold block mb-1">Sizes Summary</label>
+                      <input value={elSizes} onChange={(e) => setElSizes(e.target.value)} placeholder="e.g. M / L / XL" className="w-full px-3 py-2 rounded-xl border" />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Barcode</label>
+                      <input value={elBarcode} onChange={(e) => setElBarcode(e.target.value)} placeholder="Auto / custom barcode" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1">Product Details</label>
+                    <input value={elProductDetails} onChange={(e) => setElProductDetails(e.target.value)} placeholder="Fabric type, GSM, fit, pattern…" className="w-full px-3 py-2 rounded-xl border" />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1">Notes</label>
+                    <textarea rows={2} value={elNotes} onChange={(e) => setElNotes(e.target.value)} placeholder="Optional notes or remarks…" className="w-full px-3 py-2 rounded-xl border resize-none" />
+                  </div>
                 </div>
-                <div>
-                  <label className="font-bold block mb-1">Wholesale Rate (₹/pc)</label>
-                  <input type="number" step="any" min={0} value={elWholesale} onChange={(e) => setElWholesale(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-bold" />
+              )}
+
+              {elTab === 'items' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-700">Size / Color / Qty / Karigar Rows</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-black">
+                      Total: {elItems.reduce((s, r) => s + (Number(r.qty) || 0), 0)} pcs
+                    </span>
+                  </div>
+                  {elItems.map((row, idx) => (
+                    <div key={row.id || idx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-50 border">
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={row.qty}
+                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                        placeholder="Qty"
+                        className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                      <input
+                        value={row.color}
+                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, color: e.target.value } : r)))}
+                        placeholder="Color"
+                        className="col-span-3 px-2 py-1.5 rounded-lg border bg-white"
+                      />
+                      <input
+                        value={row.size}
+                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, size: e.target.value } : r)))}
+                        placeholder="Size"
+                        className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-mono"
+                      />
+                      <select
+                        value={row.worker_id}
+                        onChange={(e) => {
+                          const w = workers.find((x) => x.id === e.target.value);
+                          setElItems((p) =>
+                            p.map((r, i) =>
+                              i === idx
+                                ? { ...r, worker_id: e.target.value, rate_per_pc: r.rate_per_pc || String(w?.default_rate || '') }
+                                : r
+                            )
+                          );
+                        }}
+                        className="col-span-3 px-2 py-1.5 rounded-lg border bg-white"
+                      >
+                        <option value="">— Worker —</option>
+                        {workers.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={row.rate_per_pc}
+                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, rate_per_pc: e.target.value } : r)))}
+                        placeholder="₹"
+                        className="col-span-1 px-1.5 py-1.5 rounded-lg border bg-white font-bold"
+                      />
+                      <button
+                        type="button"
+                        disabled={elItems.length <= 1}
+                        onClick={() => setElItems((p) => p.filter((_, i) => i !== idx))}
+                        className="col-span-1 text-rose-600 font-black disabled:opacity-30"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setElItems((p) => [...p, { id: `ROW-${Date.now()}`, qty: '', color: '', size: 'M', worker_id: '', rate_per_pc: '' }])}
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    + Add Size / Color Row
+                  </button>
                 </div>
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Issue Date</label>
-                <input type="date" value={elDate} onChange={(e) => setElDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Product Details</label>
-                <input value={elProductDetails} onChange={(e) => setElProductDetails(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Notes</label>
-                <input value={elNotes} onChange={(e) => setElNotes(e.target.value)} className="w-full px-3 py-2 rounded-xl border" />
-              </div>
-              <div className="flex gap-2 pt-2">
+              )}
+
+              {elTab === 'fabrics' && (
+                <div className="space-y-2.5">
+                  <div className="font-bold text-slate-700">Fabrics Issued &amp; Returned</div>
+                  {elFabrics.length === 0 && (
+                    <div className="p-3 rounded-xl bg-slate-50 border text-slate-500 text-center">No fabrics attached yet. Add one below.</div>
+                  )}
+                  {elFabrics.map((row, idx) => (
+                    <div key={idx} className="p-2.5 rounded-xl bg-slate-50 border space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, mode: 'existing' } : r)))}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${row.mode === 'existing' ? 'bg-indigo-600 text-white' : 'bg-white border text-slate-600'}`}
+                          >
+                            From Stock
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, mode: 'new', fabric_id: '' } : r)))}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${row.mode === 'new' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600'}`}
+                          >
+                            + New Fabric
+                          </button>
+                        </div>
+                        <button type="button" onClick={() => setElFabrics((p) => p.filter((_, i) => i !== idx))} className="text-rose-600 font-black">×</button>
+                      </div>
+                      <div className="grid grid-cols-12 gap-2">
+                        {row.mode === 'existing' ? (
+                          <select
+                            value={row.fabric_id}
+                            onChange={(e) => {
+                              const f = allFabricsUsable.find((x) => x.id === e.target.value);
+                              setElFabrics((p) =>
+                                p.map((r, i) =>
+                                  i === idx
+                                    ? {
+                                        ...r,
+                                        fabric_id: e.target.value,
+                                        fabric_name: f?.fabric_name || '',
+                                        unit: (['mtr', 'kg', 'yards'].includes(f?.unit || '') ? f!.unit : 'mtr') as 'mtr' | 'kg' | 'yards',
+                                        rate: f ? String(f.rate || '') : r.rate,
+                                      }
+                                    : r
+                                )
+                              );
+                            }}
+                            className="col-span-6 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                          >
+                            <option value="">— Select Fabric —</option>
+                            {allFabricsUsable.map((f) => (
+                              <option key={f.id} value={f.id}>{f.fabric_name} ({f.remaining_qty ?? f.qty} {f.unit})</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            value={row.fabric_name}
+                            onChange={(e) => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, fabric_name: e.target.value } : r)))}
+                            placeholder="New Fabric Name *"
+                            className="col-span-6 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                          />
+                        )}
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={row.issued_qty}
+                          onChange={(e) => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, issued_qty: e.target.value } : r)))}
+                          placeholder="Issued"
+                          className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                        />
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={row.returned_qty}
+                          onChange={(e) => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, returned_qty: e.target.value } : r)))}
+                          placeholder="Ret"
+                          className="col-span-2 px-2 py-1.5 rounded-lg border bg-white"
+                        />
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={row.rate}
+                          onChange={(e) => setElFabrics((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                          placeholder="₹/unit"
+                          className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-bold"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setElFabrics((p) => [
+                        ...p,
+                        { mode: 'existing', fabric_id: allFabricsUsable[0]?.id || '', fabric_name: allFabricsUsable[0]?.fabric_name || '', unit: 'mtr', rate: String(allFabricsUsable[0]?.rate || ''), color: '', issued_qty: '', returned_qty: '0' },
+                      ])
+                    }
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    + Add Fabric Row
+                  </button>
+                </div>
+              )}
+
+              {elTab === 'materials' && (
+                <div className="space-y-2.5">
+                  <div className="font-bold text-slate-700">Raw Materials / Trims Used</div>
+                  {elMaterials.length === 0 && (
+                    <div className="p-3 rounded-xl bg-slate-50 border text-slate-500 text-center">No raw materials attached yet.</div>
+                  )}
+                  {elMaterials.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <select
+                        value={row.material_id}
+                        onChange={(e) => {
+                          const m = materials.find((x) => x.id === e.target.value);
+                          setElMaterials((p) => p.map((r, i) => (i === idx ? { ...r, material_id: e.target.value, rate: m ? String(m.rate || '') : r.rate } : r)));
+                        }}
+                        className="col-span-6 px-2.5 py-2 rounded-xl border bg-white font-bold"
+                      >
+                        <option value="">— Select Material —</option>
+                        {materials.map((m) => (
+                          <option key={m.id} value={m.id}>{m.category}: {m.item_name} ({m.remaining_qty} {m.unit})</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="any"
+                        min={0.01}
+                        value={row.qty}
+                        onChange={(e) => setElMaterials((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
+                        placeholder="Qty"
+                        className="col-span-3 px-2.5 py-2 rounded-xl border font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={row.rate}
+                        onChange={(e) => setElMaterials((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                        placeholder="₹"
+                        className="col-span-2 px-2 py-2 rounded-xl border font-bold"
+                      />
+                      <button type="button" onClick={() => setElMaterials((p) => p.filter((_, i) => i !== idx))} className="col-span-1 text-rose-600 font-black">×</button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setElMaterials((p) => [...p, { material_id: materials[0]?.id || '', qty: '', rate: String(materials[0]?.rate || '') }])}
+                    className="text-xs font-bold text-amber-700 hover:underline"
+                  >
+                    + Add Material Row
+                  </button>
+                </div>
+              )}
+
+              {elTab === 'ops' && (
+                <div className="space-y-2.5">
+                  <div className="font-bold text-slate-700">Operations Pipeline (existing completed stage progress is preserved)</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {STAGE_DEFINITIONS.map((def) => {
+                      const checked = elOps.includes(def.key);
+                      return (
+                        <label
+                          key={def.key}
+                          className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
+                            checked ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold' : 'bg-white border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setElOps((prev) =>
+                                prev.includes(def.key)
+                                  ? prev.length > 1
+                                    ? prev.filter((k) => k !== def.key)
+                                    : prev
+                                  : [...prev, def.key]
+                              )
+                            }
+                            className="w-3.5 h-3.5 accent-indigo-600"
+                          />
+                          <span>{def.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-3 border-t sticky bottom-0 bg-white">
                 <button type="button" onClick={() => setEditLotTarget(null)} className="flex-1 py-2.5 rounded-xl border font-semibold">Cancel</button>
-                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold">
-                  Save Changes
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold">
+                  {saving ? 'Saving…' : 'Save All Changes'}
                 </button>
               </div>
             </form>
