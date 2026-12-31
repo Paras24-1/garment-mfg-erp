@@ -218,9 +218,15 @@ export default function ProductionLotsView({
     setExpandedLotIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   const inStockMaterials = materials.filter((m) => (Number(m.remaining_qty) || 0) > 0);
-  const allFabricsUsable = fabrics.filter(
-    (f) => f.status !== 'upcoming' && (Number(f.remaining_qty) || 0) > 0
-  );
+  const allFabricsUsable = useMemo(() => {
+    const usable = fabrics.filter((f) => f.status !== 'upcoming');
+    return [...usable].sort((a, b) => {
+      const aIn = (Number(a.remaining_qty) || 0) > 0 ? 0 : 1;
+      const bIn = (Number(b.remaining_qty) || 0) > 0 ? 0 : 1;
+      if (aIn !== bIn) return aIn - bIn;
+      return String(a.fabric_name || '').localeCompare(String(b.fabric_name || ''));
+    });
+  }, [fabrics]);
   const fabricVendorOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const f of allFabricsUsable) {
@@ -236,7 +242,7 @@ export default function ProductionLotsView({
       : allFabricsUsable.filter((f) => (f.vendor_name || 'Direct / Unassigned') === vendorName);
     if (includeFabricId && !list.some((f) => f.id === includeFabricId)) {
       const current = fabrics.find((f) => f.id === includeFabricId);
-      if (current) return [current, ...list];
+      if (current) return [...list, current];
     }
     return list;
   };
