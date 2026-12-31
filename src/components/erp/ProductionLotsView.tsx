@@ -141,7 +141,7 @@ export default function ProductionLotsView({
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [onlyShortage, setOnlyShortage] = useState(false);
-  const [sortBy, setSortBy] = useState<'date_desc' | 'lot_desc' | 'lot_asc' | 'qty_desc' | 'cost_desc' | 'shortage_desc'>('date_desc');
+  const [sortBy, setSortBy] = useState<'lot_asc' | 'lot_desc' | 'date_desc' | 'qty_desc' | 'cost_desc' | 'shortage_desc'>('lot_asc');
   const [searchText, setSearchText] = useState('');
   const [expandedLotIds, setExpandedLotIds] = useState<string[]>([]);
   const [visibleCount, setVisibleCount] = useState(50);
@@ -979,13 +979,24 @@ export default function ProductionLotsView({
       return true;
     })
     .sort((a, b) => {
-      if (sortBy === 'lot_asc') return (Number(a.lot_seq ?? a.lot_no) || 0) - (Number(b.lot_seq ?? b.lot_no) || 0);
-      if (sortBy === 'lot_desc') return (Number(b.lot_seq ?? b.lot_no) || 0) - (Number(a.lot_seq ?? a.lot_no) || 0);
+      const seriesRank = (x: ProductionLot) => (normalizeSeries(x.series) === 'M' ? 0 : 1);
+      if (sortBy === 'lot_asc') {
+        const sr = seriesRank(a) - seriesRank(b);
+        if (sr !== 0) return sr;
+        return (Number(a.lot_seq ?? a.lot_no) || 0) - (Number(b.lot_seq ?? b.lot_no) || 0);
+      }
+      if (sortBy === 'lot_desc') {
+        const sr = seriesRank(a) - seriesRank(b);
+        if (sr !== 0) return sr;
+        return (Number(b.lot_seq ?? b.lot_no) || 0) - (Number(a.lot_seq ?? a.lot_no) || 0);
+      }
       if (sortBy === 'qty_desc') return (Number(b.issued_qty) || 0) - (Number(a.issued_qty) || 0);
       if (sortBy === 'cost_desc') return (Number(b.total_cost_per_pc) || 0) - (Number(a.total_cost_per_pc) || 0);
       if (sortBy === 'shortage_desc') return (Number(b.total_shortage_pct) || 0) - (Number(a.total_shortage_pct) || 0);
       const d = (b.date || '').localeCompare(a.date || '');
       if (d !== 0) return d;
+      const sr = seriesRank(a) - seriesRank(b);
+      if (sr !== 0) return sr;
       return (Number(b.lot_seq ?? b.lot_no) || 0) - (Number(a.lot_seq ?? a.lot_no) || 0);
     });
 
@@ -1167,9 +1178,9 @@ export default function ProductionLotsView({
             onChange={(e) => setSortBy(e.target.value as any)}
             className="px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-slate-700"
           >
+            <option value="lot_asc">Series # Low → High</option>
+            <option value="lot_desc">Series # High → Low</option>
             <option value="date_desc">Newest Date</option>
-            <option value="lot_desc">Lot # High → Low</option>
-            <option value="lot_asc">Lot # Low → High</option>
             <option value="qty_desc">Highest Qty</option>
             <option value="cost_desc">Highest Cost/Pc</option>
             <option value="shortage_desc">Highest Shortage %</option>
