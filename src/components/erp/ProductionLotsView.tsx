@@ -1876,15 +1876,22 @@ export default function ProductionLotsView({
 
                 <div className="space-y-2">
                   <div className="hidden sm:grid grid-cols-12 gap-1.5 text-[10px] font-black uppercase text-emerald-900 px-1">
+                    <span className="col-span-2">Size *</span>
                     <span className="col-span-2">Pcs *</span>
                     <span className="col-span-3">Color</span>
-                    <span className="col-span-2">Size *</span>
                     <span className="col-span-3">{firstActiveStageDef.roleLabel}</span>
                     <span className="col-span-1">₹/pc</span>
                     <span className="col-span-1"></span>
                   </div>
                   {ledgerRows.map((row, idx) => (
                     <div key={row.id} className="grid grid-cols-12 gap-1.5 items-center bg-white p-2 sm:p-1.5 rounded-xl border border-emerald-200/80">
+                      <input
+                        list="erp-size-list"
+                        value={row.size}
+                        onChange={(e) => setLedgerRows((p) => p.map((r, i) => (i === idx ? { ...r, size: e.target.value } : r)))}
+                        placeholder="e.g. 26/30"
+                        className="col-span-4 sm:col-span-2 px-2 py-1.5 rounded-lg border font-bold text-indigo-700"
+                      />
                       <input
                         type="number"
                         min={1}
@@ -1900,13 +1907,6 @@ export default function ProductionLotsView({
                         onChange={(e) => setLedgerRows((p) => p.map((r, i) => (i === idx ? { ...r, color: e.target.value } : r)))}
                         placeholder="Color"
                         className="col-span-4 sm:col-span-3 px-2 py-1.5 rounded-lg border font-semibold"
-                      />
-                      <input
-                        list="erp-size-list"
-                        value={row.size}
-                        onChange={(e) => setLedgerRows((p) => p.map((r, i) => (i === idx ? { ...r, size: e.target.value } : r)))}
-                        placeholder="e.g. 26/30"
-                        className="col-span-4 sm:col-span-2 px-2 py-1.5 rounded-lg border font-bold text-indigo-700"
                       />
                       <select
                         value={row.worker_id}
@@ -2734,12 +2734,18 @@ export default function ProductionLotsView({
                   {elItems.map((row, idx) => (
                     <div key={row.id || idx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-50 border">
                       <input
+                        value={row.size}
+                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, size: e.target.value } : r)))}
+                        placeholder="Size"
+                        className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-mono font-bold text-indigo-700"
+                      />
+                      <input
                         type="number"
                         min={1}
                         required
                         value={row.qty}
                         onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))}
-                        placeholder="Qty"
+                        placeholder="Pcs"
                         className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-bold"
                       />
                       <input
@@ -2747,12 +2753,6 @@ export default function ProductionLotsView({
                         onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, color: e.target.value } : r)))}
                         placeholder="Color"
                         className="col-span-3 px-2 py-1.5 rounded-lg border bg-white"
-                      />
-                      <input
-                        value={row.size}
-                        onChange={(e) => setElItems((p) => p.map((r, i) => (i === idx ? { ...r, size: e.target.value } : r)))}
-                        placeholder="Size"
-                        className="col-span-2 px-2 py-1.5 rounded-lg border bg-white font-mono"
                       />
                       <select
                         value={row.worker_id}
